@@ -18,11 +18,15 @@ phones = [d for os, l in json.load(sys.stdin)["devices"].items() if "iOS-27" in 
 print(phones[0]["udid"])')
 limit 120 xcrun simctl boot "$phone"
 limit 420 xcrun simctl bootstatus "$phone"
-limit 120 xcrun simctl install "$phone" "$out/dd/Build/Products/Debug-iphonesimulator/Gallery.app"
+killall XCBBuildService SourceKitService 2> /dev/null || true # the machine has little memory
+# A freshly started phone keeps the machine busy for minutes, and everything done meanwhile times out.
+for wait in $(seq 60); do [ "$(sysctl -n vm.loadavg | cut -d' ' -f2 | cut -d. -f1)" -lt 15 ] && break; sleep 10; done
+uptime
+install() { limit 300 xcrun simctl install "$phone" "$out/dd/Build/Products/Debug-iphonesimulator/Gallery.app"; }
+install || install
 limit 30 xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 
 export SIMCTL_CHILD_STATE_FILE="$out/state"
-killall XCBBuildService SourceKitService 2> /dev/null || true # the machine has little memory
 
 app() { ps -Ao pid=,rss=,%cpu=,comm= | grep '/Gallery$' | head -1 | cut -c1-40; }
 # A view that lays itself out forever eats all memory and freezes the whole machine, so it is stopped early.
@@ -58,7 +62,6 @@ shoot() { # <file name> <state>
 }
 send() { (cd "$out" && zip -q ../gallery.zip *.txt *.png && limit 120 gh release upload gallery ../gallery.zip --clobber) || true; }
 
-for wait in $(seq 24); do [ "$(sysctl -n vm.loadavg | cut -d' ' -f2 | cut -d. -f1)" -lt 15 ] && break; sleep 10; done
 limit 60 xcrun simctl ui "$phone" appearance light
 start
 for state in off-used listening working asking; do shoot "light-$state" "$state"; done; send
