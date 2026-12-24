@@ -11,7 +11,7 @@ polecenie w Proxy → zadanie Claude Code w chmurze → konektor (relay/) → Pr
 - iOS 27, włączony Tryb programisty, Wi-Fi.
 - LocalDevVPN z domyślnym adresem `10.7.0.1`.
 - Obraz dewelopera zamontowany przez StikDebug. Po każdym restarcie telefonu trzeba to powtórzyć.
-- Plan Claude z Claude Code (Pro lub wyższy) i darmowe konto Cloudflare.
+- Plan Claude z Claude Code (Pro lub wyższy) i własny serwer z nginx, domeną i HTTPS.
 
 ## Instalacja w LiveContainer
 
@@ -24,15 +24,28 @@ polecenie w Proxy → zadanie Claude Code w chmurze → konektor (relay/) → Pr
 
 Robisz to raz, około 10 minut.
 
-1. **Przekaźnik.** To mały serwer na Twoim koncie Cloudflare, bo iPhone'a nie da się wywołać z internetu wprost. Na komputerze z Node.js, w folderze `relay`:
+1. **Przekaźnik.** To mały program na Twoim serwerze, bo iPhone'a nie da się wywołać z internetu wprost. Serwer musi mieć domenę i działać z internetu po HTTPS na porcie 443, bo łączą się z nim serwery Anthropic. Potrzebny jest Node.js 22 lub nowszy. W folderze `relay`:
 
    ```
-   npm install
-   npx wrangler login
-   npx wrangler deploy
+   sudo mkdir -p /opt/proxy-relay
+   sudo cp server.js tools.js package.json package-lock.json /opt/proxy-relay/
+   sudo npm ci --omit=dev --prefix /opt/proxy-relay
+   sudo cp proxy-relay.service /etc/systemd/system/
+   sudo systemctl enable --now proxy-relay
    ```
 
-   Adres, który się pojawi (`https://proxy-relay.….workers.dev`), wpisz w Proxy i stuknij „Połącz z przekaźnikiem”. Zrób to od razu, bo pierwszy telefon staje się właścicielem przekaźnika.
+   W nginx, w bloku `server` swojej domeny z HTTPS, dodaj to i zrób `sudo nginx -t && sudo systemctl reload nginx`:
+
+   ```
+   location /proxy/ {
+       proxy_pass http://127.0.0.1:8787/;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection $http_connection;
+   }
+   ```
+
+   Adres `https://twoja-domena.pl/proxy` wpisz w Proxy i stuknij „Połącz z przekaźnikiem”. Zrób to od razu, bo pierwszy telefon staje się właścicielem przekaźnika.
 2. **Konektor.** Na claude.ai w Customize → Connectors dodaj własny konektor o nazwie Proxy. Adres i token skopiujesz w aplikacji. Jako logowanie wybierz „Authorization: Bearer”.
 3. **Zadanie.** Na claude.ai/code/routines utwórz zadanie z instrukcją skopiowaną z Proxy i wyzwalaczem API. Claude może wymagać wybrania repozytorium. Wystarczy dowolne, najlepiej puste. Wśród konektorów zostaw tylko Proxy. Adres (Fire URL) i token zadania wklej w Proxy.
 
@@ -70,7 +83,7 @@ Bez tego pisanie też działa, ale na czas pracy Proxy włącza mikrofon, żeby 
 
 - Przed wysłaniem, zakupem lub usunięciem Claude ma zapytać o zgodę. To instrukcja dla modelu, a nie techniczna blokada, więc nie zostawiaj go bez nadzoru przy banku i płatnościach.
 - Zrzuty ekranu przechodzą przez Twój przekaźnik do Anthropic i zostają w sesji na claude.ai. Przekaźnik niczego nie zapisuje. Zakończ Proxy, zanim otworzysz coś, czego nie chcesz pokazywać.
-- Kto zna token konektora, może sterować telefonem, gdy Proxy działa. Jeśli wycieknie, usuń przekaźnik w Cloudflare i konektor w Claude.
+- Kto zna token konektora, może sterować telefonem, gdy Proxy działa. Jeśli wycieknie, zatrzymaj przekaźnik i usuń konektor w Claude.
 - Tokeny są w Pęku kluczy, a historia i skróty tylko w plikach Proxy na telefonie. Token zadania potrafi jedynie uruchomić to zadanie.
 - Proxy nie loguje się na Twoje konto Claude i nie zna jego hasła.
 

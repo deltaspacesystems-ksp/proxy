@@ -180,7 +180,7 @@ struct HomeView: View {
 
     private var claudeNote: some View {
         steps([
-            "Postaw własny przekaźnik na darmowym koncie Cloudflare.",
+            "Uruchom przekaźnik na swoim serwerze.",
             "Dodaj Proxy jako konektor w Claude.",
             "Utwórz zadanie Claude Code, które Proxy będzie uruchamiać."
         ], note: "Zajmie to około 10 minut i robisz to tylko raz. Gdy Proxy pracuje, zrzuty ekranu i polecenia trafiają do Anthropic, a mowę może przetwarzać Apple.")

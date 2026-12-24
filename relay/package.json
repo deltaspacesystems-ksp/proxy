@@ -2,6 +2,7 @@
   "name": "proxy-relay",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node test.mjs", "deploy": "wrangler deploy" },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node server.js", "test": "node test.mjs" },
+  "dependencies": { "ws": "^8.18.0" }
 }

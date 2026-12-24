@@ -1,6 +1,6 @@
 // Runs the relay locally with a made-up phone. usage: npm test
 import assert from "node:assert/strict";
-import { spawn, execSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,10 +9,14 @@ import { instructions } from "./tools.js";
 const port = 8799, base = `http://127.0.0.1:${port}`;
 const token = "t".repeat(64), stranger = "s".repeat(64);
 const state = mkdtempSync(join(tmpdir(), "relay-"));
-const server = spawn(`npx wrangler dev --port ${port} --persist-to "${state}"`, { shell: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
-let log = "";
-for (const stream of [server.stdout, server.stderr]) stream.on("data", (text) => { log += text; });
-const stop = () => { try { process.platform === "win32" ? execSync(`taskkill /pid ${server.pid} /t /f`, { stdio: "ignore" }) : server.kill(); } catch {} };
+let server;
+async function start() {
+  server = spawn(process.execPath, ["server.js"], { env: { ...process.env, PORT: port, STATE_DIRECTORY: state }, stdio: "inherit" });
+  for (let tries = 0; !(await fetch(base).then((r) => r.ok, () => false)); tries++) {
+    assert(tries < 50, "the relay did not start");
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
 
 const mcp = (method, params, { bearer = token, id = 1, session } = {}) => fetch(`${base}/mcp`, {
   method: "POST",
@@ -35,11 +39,7 @@ function phone(bearer, onCall = () => {}) {
 }
 
 try {
-  for (let tries = 0; ; tries++) {
-    if (await fetch(base).then((r) => r.ok, () => false)) break;
-    assert(tries < 120, `wrangler did not start:\n${log}`);
-    await new Promise((done) => setTimeout(done, 500));
-  }
+  await start();
   assert.equal((await mcp("initialize")).status, 401, "nobody gets in before the phone claimed the relay");
   await assert.rejects(phone("short"), "a guessable token is refused");
 
@@ -72,5 +72,11 @@ try {
   line = await phone(token, (request, answer) => answer(request.id, image));
   assert.equal((await call("look", {})).isError, false, "the newest connection of the phone wins");
   old.close(); line.close();
+
+  server.kill();
+  await new Promise((done) => server.once("exit", done));
+  await start();
+  await assert.rejects(phone(stranger), "the owner is remembered after a restart");
+  (await phone(token)).close();
   console.log("Relay OK");
-} finally { stop(); }
+} finally { server?.kill(); }

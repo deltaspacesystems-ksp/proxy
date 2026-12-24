@@ -14,7 +14,7 @@ struct ConnectView: View {
     var body: some View {
         Form {
             Section {
-                field("https://….workers.dev", text: $address)
+                field("https://twoja-domena.pl/proxy", text: $address)
                 Button { act(.relay) } label: {
                     HStack {
                         Text("Połącz z przekaźnikiem")
@@ -25,7 +25,7 @@ struct ConnectView: View {
                 .disabled(relayURL(address) == nil || relay == .running)
                 if case .failed(let reason) = relay { Text(reason).font(.footnote).foregroundStyle(.red) }
             } header: { Text("1. Przekaźnik") } footer: {
-                Text("Mały serwer na Twoim darmowym koncie Cloudflare. Tylko przekazuje polecenia i zrzuty ekranu między Claude a tym telefonem, niczego nie zapisuje. Pierwszy telefon, który się z nim połączy, staje się jego właścicielem.")
+                Text("Mały program na Twoim serwerze. Tylko przekazuje polecenia i zrzuty ekranu między Claude a tym telefonem, niczego nie zapisuje. Pierwszy telefon, który się z nim połączy, staje się jego właścicielem.")
             }
             Section {
                 copy("Kopiuj adres konektora", id: "address") { UIPasteboard.general.string = (relayURL(address)?.absoluteString ?? "") + "/mcp" }

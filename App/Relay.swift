@@ -76,7 +76,7 @@ final class Relay {
                 guard !Task.isCancelled else { return }
                 isOpen = false
                 problem = (socket.response as? HTTPURLResponse)?.statusCode == 401
-                    ? Failure("Ten przekaźnik należy już do innej kopii Proxy. Usuń go w Cloudflare i postaw od nowa.")
+                    ? Failure("Ten przekaźnik należy już do innej kopii Proxy. Usuń na serwerze plik owner i uruchom przekaźnik od nowa.")
                     : Failure("Nie mogę połączyć się z przekaźnikiem. Sprawdź adres i internet.")
             }
         } onCancel: { socket.cancel(with: .goingAway, reason: nil) }

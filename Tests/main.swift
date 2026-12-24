@@ -59,8 +59,9 @@ check(commandAfterName("aproksymacja funkcji") == nil, "name inside another word
 check(meansStop("dobra, stop!"), "stop")
 check(!meansStop("ile jest stopni"), "stop inside another word")
 
-check(relayURL(" Proxy-relay.jan.workers.dev/mcp ")?.absoluteString == "https://proxy-relay.jan.workers.dev", "pasted relay address")
-for wrong in ["", "proxy", "http://a.workers.dev", "https://user@a.workers.dev", "https://a.workers.dev:8080"] {
+check(relayURL(" Dom.example.com/proxy/ ")?.absoluteString == "https://dom.example.com/proxy", "pasted relay address")
+check(relayURL("https://dom.example.com/mcp")?.absoluteString == "https://dom.example.com", "pasted connector address")
+for wrong in ["", "proxy", "http://example.com", "https://user@example.com", "https://example.com:8080"] {
     check(relayURL(wrong) == nil, "relay address \(wrong)")
 }
 let fire = "https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire"
