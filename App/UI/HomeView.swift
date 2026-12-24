@@ -2,7 +2,7 @@ import SwiftUI
 
 enum Mode: Equatable {
     case needsKey, needsPairing, pairing(code: String?)
-    case off, connecting, listening(heard: String), working(String), asking(String)
+    case off, connecting, listening(heard: String), working(String), asking(String, aloud: Bool)
 }
 
 enum Command {
@@ -18,7 +18,8 @@ struct HomeView: View {
     let act: (Command) -> Void
     @State private var key = ""
     @State private var text = ""
-    @State private var writing = false
+    /// Commands are typed, not spoken. Remembered, because it is a habit.
+    @AppStorage("writing") private var writing = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -71,11 +72,11 @@ struct HomeView: View {
         case .needsKey: "Podłącz Claude"
         case .needsPairing: "Sparuj iPhone’a"
         case .pairing: "Twój kod"
-        case .off: "Wyłączony"
+        case .off: writing ? "Co zrobić?" : "Wyłączony"
         case .connecting: "Łączę się"
         case .listening(let heard): heard.isEmpty ? "Słucham" : heard
         case .working: "Pracuję"
-        case .asking(let question): question
+        case .asking(let question, _): question
         }
     }
 
@@ -84,17 +85,18 @@ struct HomeView: View {
         case .needsKey: "Proxy myśli dzięki Claude. Potrzebuje Twojego klucza API z platform.claude.com."
         case .needsPairing: "Dzięki temu Proxy zobaczy ekran i będzie stukać za Ciebie. Robisz to tylko raz."
         case .pairing: "Wpisz go w Ustawieniach, w Trybie programisty."
+        case .off where writing: "Proxy zrobi to w innych aplikacjach i da znać powiadomieniem. Wcześniej włącz Wi-Fi i LocalDevVPN."
         case .off: "Proxy nic nie słyszy i nie widzi. Przed startem włącz Wi-Fi i LocalDevVPN."
         case .connecting: "Szukam ekranu tego iPhone’a."
         case .listening(let heard): heard.isEmpty ? "Przejdź do dowolnej aplikacji i powiedz „Proxy” oraz polecenie." : nil
         case .working(let request): request
-        case .asking: "Odpowiedz głosem albo napisz."
+        case .asking(_, let aloud): aloud ? "Odpowiedz głosem albo napisz." : "Odpisz, a Proxy dokończy."
         }
     }
 
     private var isLive: Bool {
         switch mode {
-        case .listening, .working, .asking: true
+        case .listening, .working, .asking(_, aloud: true): true
         default: false
         }
     }
@@ -160,7 +162,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Na przykład").font(.subheadline).foregroundStyle(Look.quiet)
             ForEach(["Włącz budzik na siódmą", "Napisz do Ani, że się spóźnię", "Puść moją playlistę w Spotify"], id: \.self) { example in
-                Text("„Proxy, \(example.prefix(1).lowercased() + example.dropFirst())”").font(.title3.weight(.medium))
+                Text(writing ? example : "„Proxy, \(example.prefix(1).lowercased() + example.dropFirst())”").font(.title3.weight(.medium))
             }
         }
     }
@@ -206,7 +208,7 @@ struct HomeView: View {
         case .pairing:
             EmptyView()
         default:
-            if writing, isLive { writer } else { dock }
+            if writing { writer } else { dock }
         }
     }
 
@@ -227,45 +229,48 @@ struct HomeView: View {
             .buttonStyle(.plain)
             .disabled(mode == .connecting)
             .accessibilityLabel(isLive ? "Zakończ" : "Start")
-            if isLive {
-                HStack {
-                    Button("Napisz", systemImage: "keyboard") { writing = true; focused = true }
-                        .labelStyle(.iconOnly)
-                        .font(.title3)
-                        .frame(width: 52, height: 52)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .disabled(isWorking)
-                    Spacer()
-                }
+            HStack {
+                Button("Napisz", systemImage: "keyboard") { writing = true }
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .frame(width: 52, height: 52)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                Spacer()
             }
         }
     }
 
     private var writer: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .bottom, spacing: 4) {
+            Button("Mów", systemImage: "mic") { writing = false }
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .padding([.leading, .bottom], 6)
             TextField("Polecenie dla Proxy", text: $text, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($focused)
                 .submitLabel(.send)
-                .padding(.leading, 20)
                 .padding(.vertical, 16)
-            Button("Wyślij", systemImage: "arrow.up", action: send)
-                .labelStyle(.iconOnly)
-                .font(.headline)
-                .foregroundStyle(Look.onLive)
-                .frame(width: 44, height: 44)
-                .background(Look.live, in: .circle)
-                .padding(.trailing, 6)
-                .disabled(text.isEmpty)
+            Button(isWorking ? "Zatrzymaj" : "Wyślij", systemImage: isWorking ? "stop.fill" : "arrow.up") {
+                if isWorking { act(.stop) } else { send() }
+            }
+            .labelStyle(.iconOnly)
+            .font(.headline)
+            .foregroundStyle(isLive ? Look.onLive : Look.paper)
+            .frame(width: 44, height: 44)
+            .background(isLive ? Look.live : Look.ink, in: .circle)
+            .padding([.trailing, .bottom], 6)
+            .disabled(mode == .connecting)
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
-        .onChange(of: focused) { _, now in if !now { writing = false } }
+        .onAppear { focused = true }
         .onChange(of: text) { _, now in if now.last == "\n" { text.removeLast(); send() } } // Return in a growing field
     }
 
     private func send() {
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !command.isEmpty else { return }
+        guard !command.isEmpty, !isWorking, mode != .connecting else { return }
         text = ""
         focused = false
         act(.send(command))

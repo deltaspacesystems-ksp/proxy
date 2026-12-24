@@ -5,6 +5,8 @@ import SwiftUI
 struct Gallery: App {
     private let state = ProcessInfo.processInfo.environment["STATE"] ?? "off"
 
+    init() { UserDefaults.standard.set(state.hasPrefix("write"), forKey: "writing") }
+
     var body: some Scene {
         WindowGroup {
             switch state {
@@ -16,7 +18,9 @@ struct Gallery: App {
             case "listening": home(.listening(heard: ""), level: 0.7)
             case "heard": home(.listening(heard: "Proxy, włącz budzik na siódmą"), jobs: Self.jobs, level: 0.9)
             case "working": home(.working("Włącz budzik na siódmą"), jobs: Self.jobs)
-            case "asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?"), jobs: Self.jobs, level: 0.3)
+            case "asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: true), jobs: Self.jobs, level: 0.3)
+            case "write-asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: false), jobs: Self.jobs)
+            case "write-working": home(.working("Włącz budzik na siódmą"), jobs: Self.jobs)
             case "job": NavigationStack { JobView(job: Self.jobs[0]) }
             default: home(.off)
             }

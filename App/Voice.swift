@@ -6,7 +6,10 @@ import Speech
 /// The open microphone is also what keeps iOS from suspending the app while Claude works in other apps.
 @MainActor @Observable
 final class Voice {
+    /// The microphone is open.
     private(set) var on = false
+    /// Speech is being turned into commands.
+    var listens: Bool { listening != nil }
     private(set) var heard = ""
     /// Why speech recognition keeps failing.
     private(set) var problem: String?
@@ -19,7 +22,7 @@ final class Voice {
     @ObservationIgnored private let feed = MicrophoneFeed()
     @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pl-PL"))
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
-    @ObservationIgnored private var listening: Task<Void, Never>?
+    private var listening: Task<Void, Never>?
     @ObservationIgnored private var watchers: [Task<Void, Never>] = []
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var serverOnly = false

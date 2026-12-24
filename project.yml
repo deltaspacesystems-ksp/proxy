@@ -65,12 +65,13 @@ targets:
       properties:
         CFBundleDisplayName: Proxy
         CFBundleDevelopmentRegion: pl
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: "0.2.0"
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, processing]
+        BGTaskSchedulerPermittedIdentifiers: [app.proxy.phone.bgtask.*]
         NSMicrophoneUsageDescription: Proxy słucha Twoich poleceń, także gdy używasz innych aplikacji.
         NSSpeechRecognitionUsageDescription: Proxy zamienia Twoje polecenia głosowe na tekst.
         NSLocalNetworkUsageDescription: Proxy łączy się z tym iPhone’em, żeby widzieć ekran i stukać za Ciebie.

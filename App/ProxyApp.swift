@@ -1,6 +1,7 @@
 import Observation
 import Security
 import SwiftUI
+import UserNotifications
 
 @main
 struct ProxyApp: App {
@@ -13,7 +14,7 @@ struct ProxyApp: App {
                      level: { proxy.voice.level }, act: proxy.act)
         }
             // Coming back to Proxy is the emergency brake that works without the voice.
-            .onChange(of: phase) { _, now in if now == .active { proxy.assistant.stop() } }
+            .onChange(of: phase) { before, _ in if before == .background { proxy.assistant.stop() } }
     }
 }
 
@@ -22,6 +23,7 @@ final class ProxyModel {
     let phone = PhoneLink()
     let voice = Voice()
     let assistant: Assistant
+    private let island = Island()
     private(set) var hasKey = APIKey.load() != nil
     private(set) var busy = false
     private(set) var problem: String?
@@ -30,7 +32,8 @@ final class ProxyModel {
 
     init() {
         assistant = Assistant(phone: phone)
-        assistant.onReply = { [weak self] in self?.voice.say($0) }
+        assistant.onReply = { [weak self] in self?.finish($0) }
+        island.onStop = { [weak self] in self?.assistant.stop() }
         voice.onHeard = { [weak self] text, finished in
             guard let self else { return }
             if assistant.running {
@@ -52,11 +55,11 @@ final class ProxyModel {
         case .connecting: return .connecting
         case .idle, .ready: break
         }
-        guard voice.on else { return busy ? .connecting : .off }
         if let job = assistant.jobs.last {
             if assistant.running { return .working(job.request) }
-            if assistant.awaitsAnswer, voice.heard.isEmpty, let question = job.reply { return .asking(question) }
+            if assistant.awaitsAnswer, voice.heard.isEmpty, let question = job.reply { return .asking(question, aloud: voice.listens) }
         }
+        guard voice.listens else { return busy ? .connecting : .off }
         return .listening(heard: voice.heard)
     }
 
@@ -84,6 +87,7 @@ final class ProxyModel {
 
     private func stop() {
         assistant.stop()
+        assistant.awaitsAnswer = false
         voice.stop()
         Task { await phone.disconnect() }
     }
@@ -100,8 +104,43 @@ final class ProxyModel {
 
     private func send(_ command: String) {
         guard let key = APIKey.load() else { hasKey = false; return }
-        problem = nil
-        assistant.run(command, key: key)
+        guard !assistant.running else { return }
+        attempt {
+            if !self.voice.listens {
+                // Nothing is read aloud after a typed request, so the answer comes as a notification.
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            }
+            let shown = await self.island.show(command) { self.assistant.jobs.last?.steps.last?.action.caption ?? "Patrzy na ekran" }
+            if !shown, !self.voice.on {
+                try await self.voice.start() // an open microphone keeps Proxy awake too
+                self.problem = "Dynamic Island nie działa, więc Proxy włącza na czas pracy mikrofon, ale nie słucha. W LiveContainer nightly włącz „Fix Background Processing Tasks” w ustawieniach Proxy."
+            }
+            self.assistant.run(command, key: key)
+        }
+    }
+
+    /// No reply means that the words were not meant for Proxy.
+    private func finish(_ reply: String?) {
+        if voice.listens {
+            if let reply { voice.say(reply) }
+            island.end(reply)
+            return
+        }
+        if let reply, UIApplication.shared.applicationState == .background { notify(reply) }
+        Task {
+            await phone.disconnect()
+            // From here on iOS may suspend Proxy.
+            island.end(reply)
+            if voice.on, !voice.listens { voice.stop() }
+        }
+    }
+
+    private func notify(_ reply: String) {
+        let content = UNMutableNotificationContent()
+        content.title = assistant.jobs.last?.request ?? "Proxy"
+        content.body = reply
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
     private func save(key: String?) {

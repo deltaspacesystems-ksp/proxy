@@ -29,8 +29,8 @@ shoot() { # <file name> <state>
 }
 limit 30 xcrun simctl ui "$phone" appearance light
 shoot light-off off; sleep 10 # the first launch is slow, so this one is taken again below
-for state in key pair code off problem connecting listening heard working asking job; do shoot "light-$state" "$state"; done
+for state in key pair code off problem connecting listening heard working asking job write write-asking write-working; do shoot "light-$state" "$state"; done
 limit 30 xcrun simctl ui "$phone" appearance dark
-for state in off listening asking job; do shoot "dark-$state" "$state"; done
+for state in off listening asking job write; do shoot "dark-$state" "$state"; done
 limit 30 xcrun simctl ui "$phone" content_size accessibility-large
 for state in off asking; do shoot "large-$state" "$state"; done
