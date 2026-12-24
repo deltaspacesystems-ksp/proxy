@@ -67,21 +67,26 @@ struct Orb: View {
             .symbolEffect(.variableColor.iterative, isActive: live && !still)
             .frame(width: 112, height: 112)
             .glassEffect(live ? .regular.tint(Look.live) : .regular, in: .circle)
-            .background { if live, !still { rings } }
+            .background { if live { rings } }
             .accessibilityHidden(true)
     }
 
-    private var rings: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { time in
-            let beat = working ? pulse(at: time.date) : level()
-            ZStack {
-                ForEach(1..<4) { ring in
-                    Circle().fill(Look.live)
-                        .opacity(beat * (0.34 - Double(ring) * 0.09))
-                        .scaleEffect(1 + beat * Double(ring) * 0.22)
-                }
+    @ViewBuilder private var rings: some View {
+        if still { rings(0.6) } else {
+            TimelineView(.periodic(from: .now, by: 0.1)) { time in
+                let beat = working ? pulse(at: time.date) : level()
+                rings(beat).animation(.smooth(duration: 0.3), value: beat)
             }
-            .animation(.smooth(duration: 0.3), value: beat)
+        }
+    }
+
+    private func rings(_ beat: Double) -> some View {
+        ZStack {
+            ForEach(1..<4) { ring in
+                Circle().fill(Look.live)
+                    .opacity(beat * (0.34 - Double(ring) * 0.09))
+                    .scaleEffect(1 + beat * Double(ring) * 0.22)
+            }
         }
     }
 

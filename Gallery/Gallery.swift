@@ -13,7 +13,8 @@ struct Gallery: View {
     private let file = ProcessInfo.processInfo.environment["STATE_FILE"] ?? "/tmp/gallery-state"
 
     var body: some View {
-        content.id(state).task {
+        // Glass over moving colours is too much for a machine without a real graphics card.
+        content.id(state).environment(\._accessibilityReduceMotion, true).task {
             while !Task.isCancelled {
                 if let wanted = try? String(contentsOfFile: file, encoding: .utf8), wanted != state { state = wanted }
                 try? await Task.sleep(for: .seconds(1))
@@ -25,9 +26,6 @@ struct Gallery: View {
     @ViewBuilder private var content: some View {
         switch state {
         case "text": Text(verbatim: "Proxy")
-        case "backdrop": Backdrop(live: false)
-        case "orb": Orb(symbol: "waveform", live: true, working: false, level: { 0.7 })
-        case "off-bare": HomeView(mode: .off, jobs: [], problem: nil, act: { _ in })
         case "key": home(.needsKey)
         case "pair": home(.needsPairing)
         case "code": home(.pairing(code: "482913"))
@@ -55,7 +53,7 @@ struct Gallery: View {
     }
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
-        NavigationStack(root: content).tint(Look.accent)
+        NavigationStack(root: content).tint(.primary)
     }
 
     private static let checks = [

@@ -58,13 +58,15 @@ shoot() { # <file name> <state>
 }
 send() { (cd "$out" && zip -q ../gallery.zip *.txt *.png && limit 120 gh release upload gallery ../gallery.zip --clobber) || true; }
 
+for wait in $(seq 24); do [ "$(sysctl -n vm.loadavg | cut -d' ' -f2 | cut -d. -f1)" -lt 15 ] && break; sleep 10; done
 limit 60 xcrun simctl ui "$phone" appearance light
 start
-for state in text backdrop orb key pair off-bare off; do shoot "light-$state" "$state"; done
-send
-for state in code off-used problem connecting listening heard working asking asking-silent job job-text history settings check shortcut; do shoot "light-$state" "$state"; done
-send
+for state in off-used listening working asking; do shoot "light-$state" "$state"; done; send
+for state in job settings history shortcut; do shoot "light-$state" "$state"; done; send
 limit 60 xcrun simctl ui "$phone" appearance dark
-for state in key off-used listening working asking job settings; do shoot "dark-$state" "$state"; done
+for state in off-used working settings job; do shoot "dark-$state" "$state"; done; send
 limit 60 xcrun simctl ui "$phone" content_size accessibility-large
-for state in off asking settings; do shoot "large-$state" "$state"; done
+for state in off asking settings; do shoot "large-$state" "$state"; done; send
+limit 60 xcrun simctl ui "$phone" content_size large
+limit 60 xcrun simctl ui "$phone" appearance light
+for state in key pair code off problem connecting heard asking-silent job-text check; do shoot "light-$state" "$state"; done

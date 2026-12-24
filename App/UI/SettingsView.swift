@@ -61,7 +61,7 @@ struct SettingsView: View {
 
     private var usage: some View {
         Section {
-            Toggle("Szukaj w internecie", isOn: $web)
+            Toggle("Szukaj w internecie", isOn: $web).tint(Look.live)
             Picker("Limit na polecenie", selection: $limit) {
                 ForEach([0.25, 0.5, 1, 2, 5], id: \.self) { Text($0.dollars).tag($0) }
                 Text("Bez limitu").tag(0.0)
@@ -74,7 +74,7 @@ struct SettingsView: View {
 
     private var speech: some View {
         Section("Głos") {
-            Toggle("Czytaj odpowiedzi", isOn: $speaks)
+            Toggle("Czytaj odpowiedzi", isOn: $speaks).tint(Look.live)
             if speaks {
                 Picker("Lektor", selection: $voice) {
                     Text("Systemowy").tag("")
@@ -85,6 +85,7 @@ struct SettingsView: View {
                 } maximumValueLabel: {
                     Image(systemName: "hare").accessibilityLabel("Szybko")
                 }
+                .tint(Look.live)
                 Button("Posłuchaj", systemImage: "speaker.wave.2") { act(.sample) }
             }
         }

@@ -62,7 +62,7 @@ struct HomeView: View {
                 if let job = jobs.first(where: { $0.id == id }) { JobView(job: job, isReady: isReady, act: act) }
             }
         }
-        .tint(Look.accent)
+        .tint(.primary)
         .sensoryFeedback(.impact, trigger: isLive)
         .sheet(isPresented: $showsSettings) {
             SettingsView(checks: checks, isReady: isReady, act: act)
@@ -185,7 +185,10 @@ struct HomeView: View {
                 "Otwórz Ustawienia → Prywatność i ochrona → Tryb programisty.",
                 "Wybierz Proxy, wpisz kod i wróć tutaj."
             ].enumerated()), id: \.offset) { index, step in
-                Label { Text(step) } icon: { Image(systemName: "\(index + 1).circle.fill").foregroundStyle(Look.accent) }
+                Label { Text(step) } icon: { 
+                    Image(systemName: "\(index + 1).circle.fill")
+                        .symbolRenderingMode(.palette).foregroundStyle(Look.onLive, Look.live)
+                }
             }
         }
         .padding(20)
@@ -232,12 +235,16 @@ struct HomeView: View {
     private func tile(_ shortcut: Shortcut) -> some View {
         Button { use(shortcut) } label: {
             VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: shortcut.symbol).font(.title2).foregroundStyle(Look.accent)
+                Image(systemName: shortcut.symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Look.onLive)
+                    .frame(width: 38, height: 38)
+                    .background(Look.live, in: .circle)
                 Spacer(minLength: 0)
                 Text(shortcut.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
             }
             .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
             .contentShape(.rect(cornerRadius: 26))
         }
         .buttonStyle(.plain)

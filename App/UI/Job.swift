@@ -153,6 +153,7 @@ struct JobView: View {
             ForEach(job.sources, id: \.self) { source in
                 Link(destination: source.url) { Label(source.title, systemImage: "link").lineLimit(2).multilineTextAlignment(.leading) }
             }
+            .tint(Look.accent)
         }
         .padding(.horizontal, 20)
     }
