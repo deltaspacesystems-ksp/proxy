@@ -23,19 +23,47 @@ limit 30 xcrun simctl status_bar "$phone" override --time 9:41 --batteryState ch
 
 export SIMCTL_CHILD_STATE_FILE="$out/state"
 killall XCBBuildService SourceKitService 2> /dev/null || true # the machine has little memory
-start() { for try in 1 2 3; do uptime; limit 300 xcrun simctl launch --terminate-running-process "$phone" app.proxy.gallery && return 0; done; }
 
+app() { ps -Ao pid=,rss=,%cpu=,comm= | grep '/Gallery$' | head -1 | cut -c1-40; }
+# A view that lays itself out forever eats all memory and freezes the whole machine, so it is stopped early.
+while sleep 1; do
+  read -r pid memory _ <<< "$(app)" || true
+  if [ "${memory:-0}" -gt 1500000 ]; then
+    echo "MEMORY $(app) in $(cat "$out/state")"
+    sample "$pid" 1 -file "$out/memory-$(cat "$out/state").txt" > /dev/null 2>&1 || true
+    kill -9 "$pid"
+  fi
+done &
+watchdog=$!
+trap 'kill $watchdog' EXIT
+
+start() {
+  printf text > "$out/state"
+  for try in 1 2 3; do uptime; limit 300 xcrun simctl launch --terminate-running-process "$phone" app.proxy.gallery && return 0; done
+}
+shown() { [ "$(cat "$out/state.shown" 2> /dev/null)" = "$1" ]; }
 shoot() { # <file name> <state>
   printf %s "$2" > "$out/state"
-  for wait in $(seq 90); do [ "$(cat "$out/state.shown" 2> /dev/null)" = "$2" ] && break; sleep 1; done
-  [ "$(cat "$out/state.shown" 2> /dev/null)" = "$2" ] || { echo "$1 did not appear"; start; return 0; }
+  for wait in $(seq 40); do shown "$2" && break; sleep 1; done
+  echo "$(date +%T) $1 $(app)"
+  if ! shown "$2"; then
+    echo "$1 DID NOT APPEAR"
+    read -r pid _ <<< "$(app)" || true
+    [ -z "$pid" ] || limit 60 sample "$pid" 2 -file "$out/stuck-$1.txt" > /dev/null || true
+    [ -z "$pid" ] || kill -9 "$pid" || true
+    start; return 0
+  fi
   sleep 2
-  limit 60 xcrun simctl io "$phone" screenshot "$out/$1.png" || true
+  limit 60 xcrun simctl io "$phone" screenshot "$out/$1.png" > /dev/null || true
 }
+send() { (cd "$out" && zip -q ../gallery.zip *.txt *.png && limit 120 gh release upload gallery ../gallery.zip --clobber) || true; }
+
 limit 60 xcrun simctl ui "$phone" appearance light
-printf off > "$out/state"
 start
-for state in key pair code off off-used problem connecting listening heard working asking asking-silent job job-text history settings check shortcut; do shoot "light-$state" "$state"; done
+for state in text backdrop orb key pair off-bare off; do shoot "light-$state" "$state"; done
+send
+for state in code off-used problem connecting listening heard working asking asking-silent job job-text history settings check shortcut; do shoot "light-$state" "$state"; done
+send
 limit 60 xcrun simctl ui "$phone" appearance dark
 for state in key off-used listening working asking job settings; do shoot "dark-$state" "$state"; done
 limit 60 xcrun simctl ui "$phone" content_size accessibility-large

@@ -9,7 +9,7 @@ struct GalleryApp: App {
 /// Starting an app takes minutes on the build machine, so it starts once and follows the name in a file.
 /// Simulator apps may read and write the Mac's files.
 struct Gallery: View {
-    @State private var state = "off"
+    @State private var state = "text"
     private let file = ProcessInfo.processInfo.environment["STATE_FILE"] ?? "/tmp/gallery-state"
 
     var body: some View {
@@ -24,6 +24,10 @@ struct Gallery: View {
 
     @ViewBuilder private var content: some View {
         switch state {
+        case "text": Text(verbatim: "Proxy")
+        case "backdrop": Backdrop(live: false)
+        case "orb": Orb(symbol: "waveform", live: true, working: false, level: { 0.7 })
+        case "off-bare": HomeView(mode: .off, jobs: [], problem: nil, act: { _ in })
         case "key": home(.needsKey)
         case "pair": home(.needsPairing)
         case "code": home(.pairing(code: "482913"))
