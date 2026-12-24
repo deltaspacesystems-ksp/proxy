@@ -171,8 +171,6 @@ final class PhoneLink {
         }
         defer { lastInput = Date() }
         switch action {
-        case .screenshot, .zoom:
-            break
         case .home:
             try await session.command(.buttonTap(.home))
         case let .tap(point, count):

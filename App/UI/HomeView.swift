@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum Mode: Equatable {
-    case needsKey, needsPairing, pairing(code: String?)
+    case needsClaude, needsPairing, pairing(code: String?)
     case off, connecting, listening(heard: String), working(String), asking(String, aloud: Bool)
 }
 
 enum Command {
-    case save(key: String?), pair, start, stop, send(String), startOver
+    case relay, copyToken, copyInstructions, task(token: String), unlink
+    case pair, start, stop, send(String)
     /// Nil deletes the whole history.
     case delete(Job.ID?)
     case keep(Shortcut), drop(Shortcut.ID), check, sample
@@ -18,13 +19,14 @@ struct HomeView: View {
     let jobs: [Job]
     var shortcuts: [Shortcut] = []
     var checks: [Check] = []
+    var relay = Check.State.waiting
     var doing = ""
     let problem: String?
     var level: () -> Double = { 0 }
     let act: (Command) -> Void
-    @State private var key = ""
     @State private var text = ""
     @State private var showsSettings = false
+    @State private var connects = false
     @State private var edited: Shortcut?
     @FocusState private var focused: Bool
     @Namespace private var space
@@ -39,7 +41,7 @@ struct HomeView: View {
                     hero
                     if let problem { warning(problem) }
                     switch mode {
-                    case .needsKey: keyNote
+                    case .needsClaude: claudeNote
                     case .needsPairing: pairingSteps
                     case .pairing: EmptyView()
                     default:
@@ -65,8 +67,15 @@ struct HomeView: View {
         .tint(.primary)
         .sensoryFeedback(.impact, trigger: isLive)
         .sheet(isPresented: $showsSettings) {
-            SettingsView(checks: checks, isReady: isReady, act: act)
+            SettingsView(checks: checks, relay: relay, isReady: isReady, act: act)
                 .navigationTransition(.zoom(sourceID: "settings", in: space))
+        }
+        .sheet(isPresented: $connects) {
+            NavigationStack {
+                ConnectView(relay: relay, act: act).toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Zamknij", systemImage: "xmark") { connects = false } }
+                }
+            }
         }
         .sheet(item: $edited) { shortcut in
             ShortcutEditor(shortcut: shortcut, isNew: !shortcuts.contains { $0.id == shortcut.id }, act: act)
@@ -75,14 +84,10 @@ struct HomeView: View {
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
-        if mode != .needsKey {
+        if mode != .needsClaude {
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink(value: Place.history) { Label("Historia", systemImage: "clock.arrow.circlepath") }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Nowa rozmowa", systemImage: "square.and.pencil") { act(.startOver) }.disabled(!isReady || jobs.isEmpty)
-            }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Ustawienia", systemImage: "gearshape") { showsSettings = true }
             }
@@ -110,7 +115,7 @@ struct HomeView: View {
 
     private var symbol: String {
         switch mode {
-        case .needsKey: "key.fill"
+        case .needsClaude: "link"
         case .needsPairing, .pairing, .connecting: "iphone.gen3.radiowaves.left.and.right"
         case .off, .working: "hand.tap.fill"
         case .listening: "waveform"
@@ -120,7 +125,7 @@ struct HomeView: View {
 
     private var title: String {
         switch mode {
-        case .needsKey: "Podłącz Claude"
+        case .needsClaude: "Podłącz Claude"
         case .needsPairing: "Sparuj iPhone’a"
         case .pairing: "Twój kod"
         case .off: "Co mam zrobić?"
@@ -133,7 +138,7 @@ struct HomeView: View {
 
     private var detail: String {
         switch mode {
-        case .needsKey: "Proxy myśli dzięki Claude. Potrzebuje Twojego klucza API z platform.claude.com."
+        case .needsClaude: "Proxy to oczy i ręce dla Claude Code. Działa na Twoim planie Claude, bez płatnego API."
         case .needsPairing: "Dzięki temu Proxy zobaczy ekran i będzie stukać za Ciebie. Robisz to tylko raz."
         case .pairing: "Wpisz go w Ustawieniach, w Trybie programisty."
         case .off: "Napisz polecenie albo stuknij mikrofon. Wi-Fi i LocalDevVPN muszą być włączone."
@@ -146,7 +151,7 @@ struct HomeView: View {
 
     private var isLive: Bool {
         switch mode {
-        case .listening, .working, .asking(_, aloud: true): true
+        case .listening, .working, .asking: true
         default: false
         }
     }
@@ -156,10 +161,12 @@ struct HomeView: View {
     /// A new command can start now.
     private var isReady: Bool {
         switch mode {
-        case .off, .listening, .asking: true
+        case .off, .listening: true
         default: false
         }
     }
+
+    private var isAsking: Bool { if case .asking = mode { true } else { false } }
 
     private func warning(_ problem: String) -> some View {
         Label(problem, systemImage: "exclamationmark.triangle.fill")
@@ -171,25 +178,31 @@ struct HomeView: View {
 
     // MARK: First run
 
-    private var keyNote: some View {
-        Text("Klucz zostaje w Pęku kluczy tego telefonu. Płacisz za zużycie, osobno od abonamentu Claude. Gdy Proxy działa, zrzuty ekranu i polecenia trafiają do Anthropic, a mowę może przetwarzać Apple.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+    private var claudeNote: some View {
+        steps([
+            "Postaw własny przekaźnik na darmowym koncie Cloudflare.",
+            "Dodaj Proxy jako konektor w Claude.",
+            "Utwórz zadanie Claude Code, które Proxy będzie uruchamiać."
+        ], note: "Zajmie to około 10 minut i robisz to tylko raz. Gdy Proxy pracuje, zrzuty ekranu i polecenia trafiają do Anthropic, a mowę może przetwarzać Apple.")
     }
 
     private var pairingSteps: some View {
+        steps([
+            "Stuknij „Pokaż kod” i zapamiętaj 6 cyfr.",
+            "Otwórz Ustawienia → Prywatność i ochrona → Tryb programisty.",
+            "Wybierz Proxy, wpisz kod i wróć tutaj."
+        ])
+    }
+
+    private func steps(_ steps: [String], note: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            ForEach(Array([
-                "Stuknij „Pokaż kod” i zapamiętaj 6 cyfr.",
-                "Otwórz Ustawienia → Prywatność i ochrona → Tryb programisty.",
-                "Wybierz Proxy, wpisz kod i wróć tutaj."
-            ].enumerated()), id: \.offset) { index, step in
-                Label { Text(step) } icon: { 
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                Label { Text(step) } icon: {
                     Image(systemName: "\(index + 1).circle.fill")
                         .symbolRenderingMode(.palette).foregroundStyle(Look.onLive, Look.live)
                 }
             }
+            if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -272,21 +285,7 @@ struct HomeView: View {
 
     @ViewBuilder private var controls: some View {
         switch mode {
-        case .needsKey:
-            VStack(spacing: 12) {
-                SecureField("Klucz API", text: $key, prompt: Text("sk-ant-…"))
-                    .textContentType(.password)
-                    .focused($focused)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 54)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                MainButton(title: "Zapisz klucz") {
-                    act(.save(key: key.trimmingCharacters(in: .whitespacesAndNewlines)))
-                    key = ""
-                    focused = false
-                }
-                .disabled(key.isEmpty)
-            }
+        case .needsClaude: MainButton(title: "Zaczynamy") { connects = true }
         case .needsPairing: MainButton(title: "Pokaż kod") { act(.pair) }
         case .pairing: EmptyView()
         default: composer
@@ -334,7 +333,7 @@ struct HomeView: View {
     }
 
     private func send() {
-        guard hasText, isReady else { return }
+        guard hasText, isReady || isAsking else { return }
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines)
         text = ""
         focused = false

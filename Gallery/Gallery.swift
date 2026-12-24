@@ -26,7 +26,8 @@ struct Gallery: View {
     @ViewBuilder private var content: some View {
         switch state {
         case "text": Text(verbatim: "Proxy")
-        case "key": home(.needsKey)
+        case "claude": home(.needsClaude)
+        case "connect": page { ConnectView(relay: .passed, act: { _ in }) }
         case "pair": home(.needsPairing)
         case "code": home(.pairing(code: "482913"))
         case "problem": home(.off, problem: "Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")
@@ -39,7 +40,7 @@ struct Gallery: View {
         case "job": page { JobView(job: Self.jobs[0], isReady: true, act: { _ in }) }
         case "job-text": page { JobView(job: Self.withoutPictures, isReady: true, act: { _ in }) }
         case "history": page { HistoryView(jobs: Self.jobs, act: { _ in }) }
-        case "settings": SettingsView(checks: [], isReady: true, act: { _ in })
+        case "settings": SettingsView(checks: [], relay: .passed, isReady: true, act: { _ in })
         case "check": page { CheckView(checks: Self.checks, isReady: true, act: { _ in }) }
         case "shortcut": ShortcutEditor(shortcut: Shortcut.starters[2], isNew: false, act: { _ in })
         case "off-used": home(.off, jobs: Self.jobs)
@@ -57,7 +58,8 @@ struct Gallery: View {
     }
 
     private static let checks = [
-        Check(id: "Klucz API i model", state: .passed),
+        Check(id: "Przekaźnik", state: .passed),
+        Check(id: "Zadanie Claude Code", state: .passed),
         Check(id: "Ekran i dotyk telefonu", state: .failed("Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")),
         Check(id: "Mikrofon", state: .running),
         Check(id: "Rozpoznawanie polskiej mowy", state: .waiting),
@@ -67,7 +69,7 @@ struct Gallery: View {
     private static var withoutPictures: Job {
         var job = jobs[0]
         job.dropPictures()
-        job.sources = [Source(title: "Pogoda w Warszawie", url: URL(string: "https://example.com")!)]
+        job.sources = [URL(string: "https://www.imgw.pl")!]
         return job
     }
 
@@ -83,14 +85,13 @@ struct Gallery: View {
         alarm.reply = "Budzik na 7:00 jest włączony."
         alarm.lastScreen = clock
         alarm.seconds = 32
-        alarm.cost = 0.08
+        alarm.session = URL(string: "https://claude.ai/code")
         alarm.started = .now - 7200
         var message = Job(request: "Napisz do Ani, że się spóźnię 10 minut")
         message.steps = [.init(screen: icons, action: .type("Spóźnię się 10 minut"), note: nil)]
         message.reply = "Wysłać do Ani „Spóźnię się 10 minut”?"
         message.lastScreen = screen("Ania", dark: false)
         message.seconds = 74
-        message.cost = 0.17
         message.started = .now - 300
         return [alarm, message]
     }()

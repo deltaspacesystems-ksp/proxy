@@ -1,3 +1,5 @@
 build/
 vendor/
 *.xcodeproj/
+node_modules/
+.wrangler/

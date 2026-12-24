@@ -1,11 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// One `computer_toolset_20260801` call translated to a touch screen.
-/// Points and rectangles are fractions of the screenshot, in 0..<1.
+/// One action from relay/tools.js, checked and translated to a touch screen.
+/// Points are fractions of the screenshot, in 0..<1.
 enum ComputerAction: Equatable, Codable {
-    case screenshot
-    case zoom(CGRect)
     case tap(CGPoint, count: Int)
     case longPress(CGPoint)
     case swipe(from: CGPoint, to: CGPoint)
@@ -24,7 +22,7 @@ enum ComputerAction: Equatable, Codable {
     }
 
     /// `size` is the pixel size of the full screenshots sent to Claude.
-    init(name: String, input: [String: Any], size: CGSize) throws {
+    init(_ input: [String: Any], size: CGSize) throws {
         let width = Double(size.width), height = Double(size.height)
         func point(_ field: String) throws -> CGPoint {
             guard let raw = input[field] as? [Double], raw.count == 2 else {
@@ -35,44 +33,22 @@ enum ComputerAction: Equatable, Codable {
             }
             return CGPoint(x: raw[0] / width, y: raw[1] / height)
         }
-        func text() throws -> String {
-            guard let text = input["text"] as? String, !text.isEmpty else { throw Invalid(message: "text is required.") }
-            return text
-        }
-        func noModifiers() throws {
-            guard (input["text"] as? String ?? "").isEmpty else {
-                throw Invalid(message: "This is a touch screen: modifier keys are not available here.")
-            }
-        }
 
+        let name = input["action"] as? String ?? ""
         switch name {
-        case "screenshot":
-            self = .screenshot
-        case "zoom":
-            let invalid = Invalid(message: "region must be [x0, y0, x1, y1] inside the screenshot.")
-            guard let region = input["region"] as? [Double], region.count == 4 else { throw invalid }
-            let x0: Double = region[0] / width, x1: Double = region[2] / width
-            let y0: Double = region[1] / height, y1: Double = region[3] / height
-            guard x0 >= 0, x0 < x1, x1 <= 1 else { throw invalid }
-            guard y0 >= 0, y0 < y1, y1 <= 1 else { throw invalid }
-            self = .zoom(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
-        case "left_click", "double_click":
-            try noModifiers()
-            self = .tap(try point("coordinate"), count: name == "double_click" ? 2 : 1)
-        case "right_click":
-            try noModifiers()
-            self = .longPress(try point("coordinate"))
-        case "left_click_drag":
-            try noModifiers()
-            let from = try point("start_coordinate"), to = try point("coordinate")
-            guard from != to else { throw Invalid(message: "The drag must end somewhere else than it starts.") }
+        case "tap", "double_tap":
+            self = .tap(try point("at"), count: name == "tap" ? 1 : 2)
+        case "long_press":
+            self = .longPress(try point("at"))
+        case "swipe":
+            let from = try point("from"), to = try point("to")
+            guard from != to else { throw Invalid(message: "The swipe must end somewhere else than it starts.") }
             self = .swipe(from: from, to: to)
         case "scroll":
-            try noModifiers()
-            guard let amount = input["scroll_amount"] as? Double, amount > 0 else {
-                throw Invalid(message: "scroll_amount must be a positive number.")
+            guard let amount = input["amount"] as? Double, amount > 0 else {
+                throw Invalid(message: "amount must be a positive number.")
             }
-            let at = input["coordinate"] == nil ? CGPoint(x: 0.5, y: 0.5) : try point("coordinate")
+            let at = input["at"] == nil ? CGPoint(x: 0.5, y: 0.5) : try point("at")
             let half = min(amount * 0.06, 0.6) / 2
             // Both ends stay away from the edges, where iOS reads a swipe as a system gesture.
             func centre(_ value: Double) -> Double { min(max(value, 0.1 + half), 0.9 - half) }
@@ -80,23 +56,23 @@ enum ComputerAction: Equatable, Codable {
             let top = CGPoint(x: x, y: centre(y) - half), bottom = CGPoint(x: x, y: centre(y) + half)
             let left = CGPoint(x: centre(x) - half, y: y), right = CGPoint(x: centre(x) + half, y: y)
             // The finger moves against the scroll direction.
-            switch input["scroll_direction"] as? String {
+            switch input["direction"] as? String {
             case "down": self = .swipe(from: bottom, to: top)
             case "up": self = .swipe(from: top, to: bottom)
             case "right": self = .swipe(from: right, to: left)
             case "left": self = .swipe(from: left, to: right)
-            default: throw Invalid(message: "scroll_direction must be up, down, left or right.")
+            default: throw Invalid(message: "direction must be up, down, left or right.")
             }
         case "type":
             // Check everything first, so a bad character never leaves half of the text typed.
-            let typed = try text()
-            if let character = typed.first(where: { Self.keystroke($0) == nil }) {
+            guard let text = input["text"] as? String, !text.isEmpty else { throw Invalid(message: "text is required.") }
+            if let character = text.first(where: { Self.keystroke($0) == nil }) {
                 throw Invalid(message: "Nothing was typed: \"\(character)\" is not available. Use ASCII and Polish letters only.")
             }
-            self = .type(typed)
+            self = .type(text)
         case "key":
-            var parts = try text().split(separator: "+").map { $0.lowercased() }
-            guard let key = parts.popLast() else { throw Invalid(message: "text must name a key.") }
+            var parts = (input["key"] as? String ?? "").split(separator: "+").map { $0.lowercased() }
+            guard let key = parts.popLast() else { throw Invalid(message: "key must name a key.") }
             let modifiers = try Set(parts.map { (part: String) throws -> String in
                 switch part {
                 case "cmd", "command", "super", "meta": return "command"
@@ -111,14 +87,26 @@ enum ComputerAction: Equatable, Codable {
                 throw Invalid(message: "Unknown key \(key).")
             }
             self = .key(key, modifiers: modifiers, count: min(max(input["repeat"] as? Int ?? 1, 1), 100))
+        case "home":
+            self = .home
         case "wait":
-            guard let seconds = input["duration"] as? Double, seconds >= 0 else {
-                throw Invalid(message: "duration must be a number of seconds.")
+            guard let seconds = input["seconds"] as? Double, seconds >= 0 else {
+                throw Invalid(message: "seconds must be a number.")
             }
             self = .wait(min(seconds, 30))
         default:
-            throw Invalid(message: "\(name) is not available on this phone.")
+            throw Invalid(message: "There is no action \"\(name)\".")
         }
+    }
+
+    /// A part of the screenshot, as fractions.
+    static func region(_ raw: Any, size: CGSize) throws -> CGRect {
+        guard let raw = raw as? [Double], raw.count == 4, raw[0] >= 0, raw[1] >= 0, raw[0] < raw[2], raw[1] < raw[3],
+              raw[2] <= Double(size.width), raw[3] <= Double(size.height) else {
+            throw Invalid(message: "region must be [left, top, right, bottom] inside the \(Int(size.width))x\(Int(size.height)) screenshot.")
+        }
+        return CGRect(x: raw[0] / Double(size.width), y: raw[1] / Double(size.height),
+                      width: (raw[2] - raw[0]) / Double(size.width), height: (raw[3] - raw[1]) / Double(size.height))
     }
 
     static let namedKeys: Set<String> = [

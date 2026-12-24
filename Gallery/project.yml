@@ -9,7 +9,7 @@ targets:
       - ../App/UI
       - ../App/ComputerAction.swift
       - ../App/Prefs.swift
-      - ../App/Reply.swift
+      - ../App/Links.swift
       - ../App/Assets.xcassets
     info:
       path: ../build/gallery/Info.plist

@@ -3,25 +3,27 @@ import SwiftUI
 
 struct SettingsView: View {
     let checks: [Check]
+    let relay: Check.State
     let isReady: Bool
     let act: (Command) -> Void
-    @AppStorage(Prefs.model) private var model: String
-    @AppStorage(Prefs.web) private var web: Bool
-    @AppStorage(Prefs.limit) private var limit: Double
     @AppStorage(Prefs.speaks) private var speaks: Bool
     @AppStorage(Prefs.rate) private var rate: Double
     @AppStorage(Prefs.voice) private var voice: String
     @AppStorage(Prefs.about) private var about: String
     @State private var voices: [AVSpeechSynthesisVoice] = []
     @State private var clearsHistory = false
-    @State private var removesKey = false
+    @State private var unlinks = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
-                claude
-                usage
+                Section {
+                    NavigationLink { ConnectView(relay: relay, act: act) } label: { Label("Połączenie z Claude", systemImage: "link") }
+                    Link(destination: URL(string: "https://claude.ai/settings/usage")!) { Label("Zużycie planu", systemImage: "gauge.with.dots.needle.50percent") }
+                } header: { Text("Claude Code") } footer: {
+                    Text("Proxy korzysta z Twojego planu Claude. Model wybierasz w zadaniu na claude.ai. Sonnet zużywa mniej limitu niż Opus.")
+                }
                 speech
                 Section {
                     TextField("Np. Ania to moja siostra. Muzyki słucham w Spotify. Nie otwieraj aplikacji banku.", text: $about, axis: .vertical)
@@ -46,30 +48,6 @@ struct SettingsView: View {
         }
         .tint(Look.accent)
         .onAppear { voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "pl-PL" } }
-    }
-
-    private var claude: some View {
-        Section("Model Claude") {
-            Picker("Model", selection: $model) {
-                choice("Dokładny", "Opus 5.6, najlepszy do trudnych zadań").tag(Prefs.opus)
-                choice("Szybki", "Sonnet 5.6, o połowę tańszy").tag(Prefs.sonnet)
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        }
-    }
-
-    private var usage: some View {
-        Section {
-            Toggle("Szukaj w internecie", isOn: $web).tint(Look.live)
-            Picker("Limit na polecenie", selection: $limit) {
-                ForEach([0.25, 0.5, 1, 2, 5], id: \.self) { Text($0.dollars).tag($0) }
-                Text("Bez limitu").tag(0.0)
-            }
-            LabeledContent("W tym miesiącu", value: Spending.thisMonth.dollars)
-        } header: { Text("Zużycie") } footer: {
-            Text("Koszty to szacunek Proxy. Dokładny rachunek jest na platform.claude.com. Po przekroczeniu limitu Proxy przerywa i pyta, czy działać dalej.")
-        }
     }
 
     private var speech: some View {
@@ -97,21 +75,14 @@ struct SettingsView: View {
                 .confirmationDialog("Usunąć całą historię? Tego nie da się cofnąć.", isPresented: $clearsHistory, titleVisibility: .visible) {
                     Button("Usuń historię", role: .destructive) { act(.delete(nil)) }
                 }
-            Button("Usuń klucz API", role: .destructive) { removesKey = true }
-                .confirmationDialog("Usunąć klucz API z tego telefonu?", isPresented: $removesKey, titleVisibility: .visible) {
-                    Button("Usuń klucz", role: .destructive) { act(.save(key: nil)); dismiss() }
+            Button("Odłącz Claude", role: .destructive) { unlinks = true }
+                .confirmationDialog("Usunąć tokeny z tego telefonu? Konektor i zadanie usuń też na claude.ai.", isPresented: $unlinks, titleVisibility: .visible) {
+                    Button("Odłącz", role: .destructive) { act(.unlink); dismiss() }
                 }
         } footer: {
             Text(verbatim: "Proxy " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
-        }
-    }
-
-    private func choice(_ name: String, _ about: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-            Text(about).font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
@@ -131,15 +102,7 @@ struct CheckView: View {
     var body: some View {
         List(checks) { check in
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Group {
-                    switch check.state {
-                    case .waiting: Image(systemName: "circle.dashed").foregroundStyle(.secondary).accessibilityLabel("Czeka")
-                    case .running: ProgressView()
-                    case .passed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Działa")
-                    case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Nie działa")
-                    }
-                }
-                .frame(width: 24)
+                CheckMark(state: check.state).frame(width: 24)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(check.id)
                     if case .failed(let reason) = check.state { Text(reason).font(.footnote).foregroundStyle(.secondary) }
@@ -149,7 +112,7 @@ struct CheckView: View {
         .overlay {
             if checks.isEmpty {
                 ContentUnavailableView("Sprawdź, czy wszystko działa", systemImage: "stethoscope",
-                                       description: Text("Proxy przetestuje klucz, ekran, mikrofon, mowę i Dynamic Island. To nic nie kosztuje."))
+                                       description: Text("Proxy przetestuje przekaźnik, zadanie Claude, ekran, mikrofon, mowę i Dynamic Island. To nie zużywa limitu."))
             }
         }
         .safeAreaBar(edge: .bottom) {

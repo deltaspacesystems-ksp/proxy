@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 skydive=10456012c84261a648005dc594c07bde4c5a5370
 mkdir -p build
 
-swiftc App/ComputerAction.swift App/WakeWord.swift App/Reply.swift Tests/main.swift -o build/check
+swiftc App/ComputerAction.swift App/WakeWord.swift App/Links.swift Tests/main.swift -o build/check
 build/check
 
 if [ ! -d vendor/skydive ]; then

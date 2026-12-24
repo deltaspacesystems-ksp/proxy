@@ -1,20 +1,44 @@
 # Proxy
 
-Asystent na iPhone'a: mówisz albo piszesz polecenie, a Claude patrzy na ekran i sam stuka, przewija i pisze w innych aplikacjach. Działa na samym telefonie, bez komputera i kabla.
+Asystent na iPhone'a: mówisz albo piszesz polecenie, a Claude patrzy na ekran i sam stuka, przewija i pisze w innych aplikacjach. Bez komputera, kabla i płatnego API: pracuje zwykła sesja Claude Code w chmurze, w ramach Twojego planu Claude.
+
+```
+polecenie w Proxy → zadanie Claude Code w chmurze → konektor (relay/) → Proxy → ekran iPhone'a
+```
 
 ## Wymagania
 
 - iOS 27, włączony Tryb programisty, Wi-Fi.
 - LocalDevVPN z domyślnym adresem `10.7.0.1`.
 - Obraz dewelopera zamontowany przez StikDebug. Po każdym restarcie telefonu trzeba to powtórzyć.
-- Klucz Claude API z platform.claude.com. Zużycie jest płatne osobno od abonamentu Claude.
+- Plan Claude z Claude Code (Pro lub wyższy) i darmowe konto Cloudflare.
 
 ## Instalacja w LiveContainer
 
 1. Zbuduj IPA: na GitHubie w Actions uruchom „Proxy IPA” i pobierz `Proxy.ipa` z Releases, albo na Macu z Xcode 27 uruchom `bash build.sh`.
 2. Dodaj `Proxy.ipa` w LiveContainer i uruchom.
-3. Wpisz klucz API, włącz LocalDevVPN i sparuj telefon według wskazówek na ekranie.
-4. W Ustawieniach Proxy wybierz „Sprawdź połączenie”. Proxy sprawdzi po kolei klucz, ekran, mikrofon, mowę i Dynamic Island. To nic nie kosztuje.
+3. Podłącz Claude według części poniżej, włącz LocalDevVPN i sparuj telefon według wskazówek na ekranie.
+4. W Ustawieniach Proxy wybierz „Sprawdź połączenie”. Proxy sprawdzi po kolei przekaźnik, zadanie, ekran, mikrofon, mowę i Dynamic Island. To nie zużywa limitu.
+
+## Podłączenie Claude
+
+Robisz to raz, około 10 minut.
+
+1. **Przekaźnik.** To mały serwer na Twoim koncie Cloudflare, bo iPhone'a nie da się wywołać z internetu wprost. Na komputerze z Node.js, w folderze `relay`:
+
+   ```
+   npm install
+   npx wrangler login
+   npx wrangler deploy
+   ```
+
+   Adres, który się pojawi (`https://proxy-relay.….workers.dev`), wpisz w Proxy i stuknij „Połącz z przekaźnikiem”. Zrób to od razu, bo pierwszy telefon staje się właścicielem przekaźnika.
+2. **Konektor.** Na claude.ai w Customize → Connectors dodaj własny konektor o nazwie Proxy. Adres i token skopiujesz w aplikacji. Jako logowanie wybierz „Authorization: Bearer”.
+3. **Zadanie.** Na claude.ai/code/routines utwórz zadanie z instrukcją skopiowaną z Proxy i wyzwalaczem API. Claude może wymagać wybrania repozytorium. Wystarczy dowolne, najlepiej puste. Wśród konektorów zostaw tylko Proxy. Adres (Fire URL) i token zadania wklej w Proxy.
+
+Z konektora możesz też korzystać w zwykłej rozmowie w aplikacji Claude, gdy Proxy słucha.
+
+Ograniczenia: Claude w chmurze potrzebuje chwili na start, jedno zadanie można uruchomić 30 razy na godzinę, a każde polecenie zużywa limit planu. Gdy Proxy słucha, przez niecałe dwie minuty po odpowiedzi następne polecenie trafia do tej samej sesji i rusza od razu. Wyzwalacz API jest u Anthropic w fazie testów i może się zmienić.
 
 ## Głosem
 
@@ -37,16 +61,22 @@ Bez tego pisanie też działa, ale na czas pracy Proxy włącza mikrofon, żeby 
 ## Co jeszcze umie
 
 - **Skróty**: polecenia na jedno stuknięcie. Przytrzymaj skrót, żeby go zmienić. Skrót zakończony „…” dopisujesz przed wysłaniem.
-- **Historia**: każde polecenie z ruchami, odpowiedzią, czasem i kosztem. Obrazy ekranu są tylko w pamięci i znikają po zamknięciu Proxy.
+- **Historia**: każde polecenie z ruchami, odpowiedzią, czasem i linkiem do sesji Claude Code. Obrazy ekranu są tylko w pamięci i znikają po zamknięciu Proxy.
 - **Pamięć**: „Proxy, zapamiętaj, że Ania to moja siostra”. Listę zmienisz w Ustawieniach.
-- **Internet**: Claude może sam wyszukać odpowiedź i pokazuje źródła. Jedno wyszukiwanie kosztuje 0,01 $.
-- **Koszty**: limit na jedno polecenie i suma z miesiąca. To szacunek, dokładny rachunek jest na platform.claude.com.
+- **Internet**: Claude może sam wyszukać odpowiedź, a Proxy pokazuje źródła.
+- **Pytania**: na pytanie z powiadomienia odpowiesz od razu, bez otwierania Proxy. Przytrzymaj powiadomienie.
 
 ## Bezpieczeństwo
 
 - Przed wysłaniem, zakupem lub usunięciem Claude ma zapytać o zgodę. To instrukcja dla modelu, a nie techniczna blokada, więc nie zostawiaj go bez nadzoru przy banku i płatnościach.
-- Zrzuty ekranu trafiają do Anthropic. Zakończ Proxy, zanim otworzysz coś, czego nie chcesz pokazywać.
-- Klucz API jest w Pęku kluczy, a historia i skróty tylko w plikach Proxy na telefonie.
+- Zrzuty ekranu przechodzą przez Twój przekaźnik do Anthropic i zostają w sesji na claude.ai. Przekaźnik niczego nie zapisuje. Zakończ Proxy, zanim otworzysz coś, czego nie chcesz pokazywać.
+- Kto zna token konektora, może sterować telefonem, gdy Proxy działa. Jeśli wycieknie, usuń przekaźnik w Cloudflare i konektor w Claude.
+- Tokeny są w Pęku kluczy, a historia i skróty tylko w plikach Proxy na telefonie. Token zadania potrafi jedynie uruchomić to zadanie.
+- Proxy nie loguje się na Twoje konto Claude i nie zna jego hasła.
+
+## Sprawdzenie kodu
+
+`bash build.sh` na Macu buduje IPA i uruchamia testy aplikacji, a `npm test` w folderze `relay` testuje przekaźnik z udawanym telefonem.
 
 ## Polskie znaki
 

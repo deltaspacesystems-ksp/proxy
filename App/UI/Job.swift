@@ -19,11 +19,12 @@ struct Job: Identifiable, Codable {
     var lastScreen: Data?
     var started = Date()
     var seconds: Int?
-    /// Estimated dollars.
-    var cost = 0.0
-    var sources: [Source] = []
+    /// Web pages the answer comes from.
+    var sources: [URL] = []
+    /// The Claude Code session that did the work.
+    var session: URL?
 
-    private enum CodingKeys: CodingKey { case id, request, steps, reply, started, seconds, cost, sources }
+    private enum CodingKeys: CodingKey { case id, request, steps, reply, started, seconds, sources, session }
 
     init(request: String) { self.request = request }
 
@@ -37,7 +38,6 @@ struct Job: Identifiable, Codable {
         let few = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
         var parts = [count == 1 ? "1 ruch" : "\(count) \(few ? "ruchy" : "ruchów")"]
         if let seconds { parts.append(seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min \(seconds % 60) s") }
-        if cost > 0 { parts.append(cost.dollars) }
         return parts.joined(separator: " · ")
     }
 }
@@ -46,7 +46,6 @@ extension ComputerAction {
     /// What the user reads under a step.
     var caption: String {
         switch self {
-        case .screenshot, .zoom: "Patrzy na ekran"
         case .tap(_, let count): count == 1 ? "Stuka" : "Stuka dwa razy"
         case .longPress: "Przytrzymuje"
         case .swipe: "Przesuwa"
@@ -115,6 +114,11 @@ struct JobView: View {
                     Text(job.request).font(.title.bold())
                     if let reply = job.reply { Text(reply).font(.title3).textSelection(.enabled) }
                     Text(job.summary).font(.subheadline).foregroundStyle(.secondary)
+                    if let session = job.session {
+                        Link(destination: session) { Label("Otwórz sesję w Claude", systemImage: "arrow.up.right.square") }
+                            .font(.subheadline.weight(.medium))
+                            .tint(Look.accent)
+                    }
                 }
                 .padding(.horizontal, 20)
                 if !job.sources.isEmpty { sources }
@@ -151,7 +155,7 @@ struct JobView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Źródła").font(.headline)
             ForEach(job.sources, id: \.self) { source in
-                Link(destination: source.url) { Label(source.title, systemImage: "link").lineLimit(2).multilineTextAlignment(.leading) }
+                Link(destination: source) { Label(source.host() ?? source.absoluteString, systemImage: "link") }
             }
             .tint(Look.accent)
         }

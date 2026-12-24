@@ -64,7 +64,7 @@ send() { (cd "$out" && zip -q ../gallery.zip *.txt *.png && limit 120 gh release
 
 limit 60 xcrun simctl ui "$phone" appearance light
 start
-for state in off-used listening working asking; do shoot "light-$state" "$state"; done; send
+for state in claude connect off-used working asking; do shoot "light-$state" "$state"; done; send
 for state in job settings history shortcut; do shoot "light-$state" "$state"; done; send
 limit 60 xcrun simctl ui "$phone" appearance dark
 for state in off-used working settings job; do shoot "dark-$state" "$state"; done; send
@@ -72,4 +72,4 @@ limit 60 xcrun simctl ui "$phone" content_size accessibility-large
 for state in off asking settings; do shoot "large-$state" "$state"; done; send
 limit 60 xcrun simctl ui "$phone" content_size large
 limit 60 xcrun simctl ui "$phone" appearance light
-for state in key pair code off problem connecting heard asking-silent job-text check; do shoot "light-$state" "$state"; done
+for state in pair code off problem listening connecting heard asking-silent job-text check; do shoot "light-$state" "$state"; done
