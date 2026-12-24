@@ -22,6 +22,7 @@ final class Voice {
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var watchers: [Task<Void, Never>] = []
     @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var serverOnly = false
 
     /// Opens the microphone. Nothing is transcribed until `listen()`.
     func start() async throws {
@@ -95,8 +96,8 @@ final class Voice {
         while speaker.isSpeaking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard !Task.isCancelled else { return }
         let current = SFSpeechAudioBufferRecognitionRequest()
-        // iOS may claim on-device support without having the Polish model, so a failure falls back to Apple's servers.
-        current.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition && failures == 0
+        // iOS may claim on-device support without having the Polish model, so a failure switches to Apple's servers.
+        current.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition && !serverOnly
         current.contextualStrings = ["Proxy"]
         request = current
         feed.request = current
@@ -117,7 +118,10 @@ final class Voice {
             }
         } catch {
             // 1110 only means that nobody spoke.
-            if request === current, text.isEmpty, (error as NSError).code != 1110 { failures += 1 }
+            if request === current, text.isEmpty, (error as NSError).code != 1110 {
+                serverOnly = true
+                failures += 1
+            }
             if failures >= 3 {
                 problem = "Nie rozpoznaję mowy: \(error.localizedDescription) Sprawdź internet i włącz Dyktowanie: Ustawienia → Ogólne → Klawiatura."
             }
