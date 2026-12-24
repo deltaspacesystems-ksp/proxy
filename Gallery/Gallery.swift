@@ -2,31 +2,46 @@
 import SwiftUI
 
 @main
-struct Gallery: App {
-    private let state = ProcessInfo.processInfo.environment["STATE"] ?? "off"
+struct GalleryApp: App {
+    var body: some Scene { WindowGroup { Gallery() } }
+}
 
-    var body: some Scene {
-        WindowGroup {
-            switch state {
-            case "key": home(.needsKey)
-            case "pair": home(.needsPairing)
-            case "code": home(.pairing(code: "482913"))
-            case "problem": home(.off, problem: "Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")
-            case "connecting": home(.connecting)
-            case "listening": home(.listening(heard: ""), level: 0.7)
-            case "heard": home(.listening(heard: "Proxy, włącz budzik na siódmą"), jobs: Self.jobs, level: 0.9)
-            case "working": home(.working("Włącz budzik na siódmą"), jobs: Self.jobs)
-            case "asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: true), jobs: Self.jobs, level: 0.3)
-            case "asking-silent": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: false), jobs: Self.jobs)
-            case "job": page { JobView(job: Self.jobs[0], isReady: true, act: { _ in }) }
-            case "job-text": page { JobView(job: Self.withoutPictures, isReady: true, act: { _ in }) }
-            case "history": page { HistoryView(jobs: Self.jobs, act: { _ in }) }
-            case "settings": SettingsView(checks: [], isReady: true, act: { _ in })
-            case "check": page { CheckView(checks: Self.checks, isReady: true, act: { _ in }) }
-            case "shortcut": ShortcutEditor(shortcut: Shortcut.starters[2], isNew: false, act: { _ in })
-            case "off-used": home(.off, jobs: Self.jobs)
-            default: home(.off)
+/// Starting an app takes minutes on the build machine, so it starts once and follows the name in a file.
+/// Simulator apps may read and write the Mac's files.
+struct Gallery: View {
+    @State private var state = "off"
+    private let file = ProcessInfo.processInfo.environment["STATE_FILE"] ?? "/tmp/gallery-state"
+
+    var body: some View {
+        content.id(state).task {
+            while !Task.isCancelled {
+                if let wanted = try? String(contentsOfFile: file, encoding: .utf8), wanted != state { state = wanted }
+                try? await Task.sleep(for: .seconds(1))
+                try? state.write(toFile: file + ".shown", atomically: true, encoding: .utf8)
             }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch state {
+        case "key": home(.needsKey)
+        case "pair": home(.needsPairing)
+        case "code": home(.pairing(code: "482913"))
+        case "problem": home(.off, problem: "Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")
+        case "connecting": home(.connecting)
+        case "listening": home(.listening(heard: ""), level: 0.7)
+        case "heard": home(.listening(heard: "Proxy, włącz budzik na siódmą"), jobs: Self.jobs, level: 0.9)
+        case "working": home(.working("Włącz budzik na siódmą"), jobs: Self.jobs)
+        case "asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: true), jobs: Self.jobs, level: 0.3)
+        case "asking-silent": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: false), jobs: Self.jobs)
+        case "job": page { JobView(job: Self.jobs[0], isReady: true, act: { _ in }) }
+        case "job-text": page { JobView(job: Self.withoutPictures, isReady: true, act: { _ in }) }
+        case "history": page { HistoryView(jobs: Self.jobs, act: { _ in }) }
+        case "settings": SettingsView(checks: [], isReady: true, act: { _ in })
+        case "check": page { CheckView(checks: Self.checks, isReady: true, act: { _ in }) }
+        case "shortcut": ShortcutEditor(shortcut: Shortcut.starters[2], isNew: false, act: { _ in })
+        case "off-used": home(.off, jobs: Self.jobs)
+        default: home(.off)
         }
     }
 
