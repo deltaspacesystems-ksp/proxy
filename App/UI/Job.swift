@@ -102,9 +102,9 @@ struct JobView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 20) {
                         ForEach(Array(job.steps.enumerated()), id: \.element.id) { index, step in
-                            frame(step.screen, step.action, title: "\(index + 1). \(step.action.caption)", note: step.note)
+                            picture(step.screen, step.action, title: "\(index + 1). \(step.action.caption)", note: step.note)
                         }
-                        if job.lastScreen != nil { frame(job.lastScreen, nil, title: "Na końcu", note: nil) }
+                        if job.lastScreen != nil { picture(job.lastScreen, nil, title: "Na końcu", note: nil) }
                     }
                     .scrollTargetLayout()
                 }
@@ -120,7 +120,7 @@ struct JobView: View {
         .toolbarTitleDisplayMode(.inline)
     }
 
-    private func frame(_ screen: Data?, _ action: ComputerAction?, title: String, note: String?) -> some View {
+    private func picture(_ screen: Data?, _ action: ComputerAction?, title: String, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             PhoneFrame(screen: screen, action: action, width: 216).padding(.bottom, 8)
             Text(title).font(.request)
