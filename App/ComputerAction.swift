@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// One `computer_toolset_20260801` call translated to a touch screen.
@@ -48,12 +49,13 @@ enum ComputerAction: Equatable {
         case "screenshot":
             self = .screenshot
         case "zoom":
-            guard let r = input["region"] as? [Double], r.count == 4, r[0] < r[2], r[1] < r[3],
-                  r[0] >= 0, r[1] >= 0, r[2] <= width, r[3] <= height else {
-                throw Invalid(message: "region must be [x0, y0, x1, y1] inside the screenshot.")
-            }
-            self = .zoom(CGRect(x: r[0] / width, y: r[1] / height,
-                                width: (r[2] - r[0]) / width, height: (r[3] - r[1]) / height))
+            let invalid = Invalid(message: "region must be [x0, y0, x1, y1] inside the screenshot.")
+            guard let region = input["region"] as? [Double], region.count == 4 else { throw invalid }
+            let x0: Double = region[0] / width, x1: Double = region[2] / width
+            let y0: Double = region[1] / height, y1: Double = region[3] / height
+            guard x0 >= 0, x0 < x1, x1 <= 1 else { throw invalid }
+            guard y0 >= 0, y0 < y1, y1 <= 1 else { throw invalid }
+            self = .zoom(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
         case "left_click", "double_click":
             try noModifiers()
             self = .tap(try point("coordinate"), count: name == "double_click" ? 2 : 1)
