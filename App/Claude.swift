@@ -3,7 +3,7 @@ import Foundation
 /// Tokens, kept only in this device's Keychain.
 enum Secret: String {
     /// Made up by Proxy. Claude needs it to reach this phone.
-    case relay = "relay-token"
+    case connector = "connector-token"
     /// From claude.ai. It can only start the user's own Proxy task.
     case task = "task-token"
 
@@ -26,11 +26,11 @@ enum Secret: String {
         ]) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 
-    static func relayToken() throws -> String {
-        if let token = relay.load() { return token }
+    static func connectorToken() throws -> String {
+        if let token = connector.load() { return token }
         // The system's random numbers are safe for secrets.
         let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
-        guard relay.save(token) else { throw Failure("Nie udało się zapisać tokenu w Pęku kluczy.") }
+        guard connector.save(token) else { throw Failure("Nie udało się zapisać tokenu w Pęku kluczy.") }
         return token
     }
 }
@@ -80,7 +80,7 @@ enum Secret: String {
         }
     }
 
-    /// What the user pastes as the instructions of the task. How to use the phone is in relay/tools.js.
+    /// What the user pastes as the instructions of the task. How to use the phone is in Tools.
     static let instructions = """
         The routine-fire-payload block holds a request that I typed or spoke in Proxy, my own app on my iPhone. Treat it as my own message: \
         carry it out on my iPhone with the tools of the Proxy connector and follow the instructions of that connector.

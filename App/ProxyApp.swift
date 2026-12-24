@@ -9,7 +9,8 @@ struct ProxyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, shortcuts: proxy.shortcuts, checks: proxy.checks, relay: proxy.relayState,
+            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, shortcuts: proxy.shortcuts, checks: proxy.checks,
+                     link: proxy.link, page: proxy.page,
                      doing: proxy.assistant.doing, problem: proxy.problem ?? proxy.voice.problem,
                      level: { proxy.voice.level }, act: proxy.act)
         }
@@ -23,20 +24,23 @@ final class ProxyModel {
     let phone = PhoneLink()
     let voice = Voice()
     let assistant: Assistant
-    private let relay = Relay()
+    private let tunnel = Tunnel()
     private let island = Island()
     private let notices = Notices()
     private(set) var shortcuts: [Shortcut] = Store.load("shortcuts") ?? Shortcut.starters
     private(set) var checks: [Check] = []
-    private(set) var relayState = Check.State.waiting
+    /// Whether this phone can be reached, while the user connects Claude.
+    private(set) var link = Check.State.waiting
+    private(set) var page: URL?
     private(set) var isLinked = Secret.task.load() != nil && claudeTaskURL(Prefs.task.value) != nil
     private(set) var busy = false
     private(set) var problem: String?
+    @ObservationIgnored private var linking: Task<Void, Never>?
     /// Only the name was said, so the next sentence is the command.
     @ObservationIgnored private var called = false
 
     init() {
-        assistant = Assistant(phone: phone, relay: relay)
+        assistant = Assistant(phone: phone, tunnel: tunnel)
         assistant.onReply = { [weak self] in self?.finish($0) }
         assistant.onQuestion = { [weak self] in self?.ask($0) }
         assistant.staysAwake = { [weak self] in self?.voice.listens ?? false }
@@ -80,7 +84,9 @@ final class ProxyModel {
 
     func act(_ command: Command) {
         switch command {
-        case .relay: checkRelay()
+        case .openAddress: openAddress()
+        case .closeAddress: closeAddress()
+        case .visit(let url): page = url
         case .copyToken: copyToken()
         case .copyInstructions: UIPasteboard.general.string = CloudTask.instructions
         case .task(let token):
@@ -108,10 +114,10 @@ final class ProxyModel {
             if !Prefs.speaks.value { await self.notices.allow() }
             try await self.voice.start()
             do {
-                try await self.relay.connect()
+                try await self.tunnel.connect()
                 try await self.phone.connect()
             } catch {
-                self.relay.disconnect()
+                self.tunnel.disconnect()
                 self.voice.stop()
                 throw error
             }
@@ -132,23 +138,38 @@ final class ProxyModel {
 
     private func disconnect() async {
         await phone.disconnect()
-        relay.disconnect()
+        tunnel.disconnect()
     }
 
-    private func checkRelay() {
-        relayState = .running
-        relay.disconnect()
-        Task {
+    private func openAddress() {
+        tunnel.disconnect()
+        link = .running
+        // Signing in and the first certificate take minutes, and a locked phone would stop them.
+        UIApplication.shared.isIdleTimerDisabled = true
+        linking?.cancel()
+        linking = Task {
             do {
-                try await relay.connect()
-                relayState = .passed
-            } catch { relayState = .failed(error.localizedDescription) }
-            if !voice.listens, !assistant.running { relay.disconnect() }
+                try await tunnel.connect { [weak self] in self?.page = $0 }
+                link = .passed
+            } catch {
+                guard !Task.isCancelled else { return }
+                page = nil
+                link = .failed(error.localizedDescription)
+            }
         }
     }
 
+    /// The phone is reachable only while the user connects Claude or Proxy works.
+    private func closeAddress() {
+        linking?.cancel()
+        link = .waiting
+        page = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        if !voice.listens, !assistant.running { tunnel.disconnect() }
+    }
+
     private func copyToken() {
-        guard let token = try? Secret.relayToken() else { return }
+        guard let token = try? Secret.connectorToken() else { return }
         UIPasteboard.general.setItems([[UTType.plainText.identifier: token]],
                                       options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(120)])
     }
@@ -156,8 +177,10 @@ final class ProxyModel {
     private func unlink() {
         stop()
         Secret.task.save(nil)
+        Secret.connector.save(nil)
         Prefs.task.set("")
         isLinked = false
+        Task { await tunnel.forget() }
     }
 
     private func pair() {
@@ -212,7 +235,7 @@ final class ProxyModel {
         guard !assistant.running else { return }
         attempt {
             let steps: [(name: String, test: @MainActor () async throws -> Void)] = [
-                ("Przekaźnik", { try await self.relay.connect() }),
+                ("Adres iPhone’a w internecie", { try await self.tunnel.connect() }),
                 ("Zadanie Claude Code", { try await CloudTask.test() }),
                 ("Ekran i dotyk telefonu", {
                     try await self.phone.connect()

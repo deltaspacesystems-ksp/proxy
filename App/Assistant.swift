@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UIKit
 
-/// The user's requests. Claude Code works on them in the cloud and calls the tools below through the relay.
+/// The user's requests. Claude Code works on them in the cloud and calls the tools below through Server.
 @MainActor @Observable
 final class Assistant {
     private(set) var jobs: [Job] = Store.load("history") ?? []
@@ -17,7 +17,7 @@ final class Assistant {
     @ObservationIgnored var staysAwake: () -> Bool = { false }
 
     @ObservationIgnored private let phone: PhoneLink
-    @ObservationIgnored private let relay: Relay
+    @ObservationIgnored private let tunnel: Tunnel
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var lastCall = Date.distantPast
@@ -34,10 +34,10 @@ final class Assistant {
     @ObservationIgnored private var session: String?
     @ObservationIgnored private var stopped: Set<String> = []
 
-    init(phone: PhoneLink, relay: Relay) {
+    init(phone: PhoneLink, tunnel: Tunnel) {
         self.phone = phone
-        self.relay = relay
-        relay.onCall = { [weak self] in await self?.handle($0) ?? .failure("Proxy was closed.") }
+        self.tunnel = tunnel
+        tunnel.server.onCall = { [weak self] in await self?.handle($0) ?? .failure("Proxy was closed.") }
     }
 
     // MARK: The user's side
@@ -51,7 +51,7 @@ final class Assistant {
         code = String((0..<6).compactMap { _ in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".randomElement() })
         starting = Task {
             do {
-                try await relay.connect()
+                try await tunnel.connect()
                 try await phone.connect()
                 try Task.checkCancellation()
                 let url = try await CloudTask.start(message(command, after: previous))
@@ -132,7 +132,7 @@ final class Assistant {
     /// Claude's conversation may go on for a while, but it cannot touch the phone any more.
     private func abandon() {
         starting?.cancel()
-        relay.interrupt()
+        tunnel.server.interrupt()
         if let session { stopped.insert(session) }
         code = ""
     }
@@ -144,9 +144,9 @@ final class Assistant {
 
     // MARK: Claude's side
 
-    private static let refusal = Relay.Answer.failure("The user stopped this request. End your turn now and call no more tools.")
+    private static let refusal = Server.Answer.failure("The user stopped this request. End your turn now and call no more tools.")
 
-    private func handle(_ call: Relay.Call) async -> Relay.Answer {
+    private func handle(_ call: Server.Call) async -> Server.Answer {
         if let given = call.input["request"] as? String, !given.isEmpty {
             guard running, given == code else { return Self.refusal }
             session = call.session
@@ -180,7 +180,7 @@ final class Assistant {
         (error as? ComputerAction.Invalid)?.message ?? error.localizedDescription
     }
 
-    private func look(_ input: [String: Any]) async throws -> Relay.Answer {
+    private func look(_ input: [String: Any]) async throws -> Server.Answer {
         try await leaveProxy()
         doing = "Patrzy na ekran"
         var region: CGRect?
@@ -189,11 +189,11 @@ final class Assistant {
             region = try ComputerAction.region(raw, size: shot.size)
         }
         let image = try await screenshot(of: region)
-        return Relay.Answer(content: news() + [image])
+        return Server.Answer(content: news() + [image])
     }
 
     /// Runs the actions in order and stops at the first failure.
-    private func act(_ input: [String: Any]) async throws -> Relay.Answer {
+    private func act(_ input: [String: Any]) async throws -> Server.Answer {
         guard let actions = input["actions"] as? [[String: Any]], !actions.isEmpty else {
             throw ComputerAction.Invalid(message: "actions must be a list of at least one action.")
         }
@@ -214,13 +214,13 @@ final class Assistant {
             if report != "Done." { break }
         }
         let image = try await screenshot()
-        var answer = Relay.Answer.text(report)
+        var answer = Server.Answer.text(report)
         answer.content += news() + [image]
         answer.failed = report != "Done."
         return answer
     }
 
-    private func ask(_ input: [String: Any]) async -> Relay.Answer {
+    private func ask(_ input: [String: Any]) async -> Server.Answer {
         guard let asked = input["question"] as? String, !asked.isEmpty else { return .failure("question is required.") }
         if question != asked {
             question = asked
@@ -237,7 +237,7 @@ final class Assistant {
         return .text("The user answered: \(words)\nThe phone may show something else now, so look before you go on.")
     }
 
-    private func finish(_ input: [String: Any]) async -> Relay.Answer {
+    private func finish(_ input: [String: Any]) async -> Server.Answer {
         guard let reply = input["answer"] as? String, !reply.isEmpty else { return .failure("answer is required.") }
         let sources = (input["sources"] as? [String] ?? []).compactMap(URL.init(string:)).filter { $0.scheme == "https" || $0.scheme == "http" }
         updateJob { $0.sources = sources }
@@ -260,7 +260,7 @@ final class Assistant {
         return nil
     }
 
-    private func remember(_ fact: Any?) throws -> Relay.Answer {
+    private func remember(_ fact: Any?) throws -> Server.Answer {
         guard let fact = (fact as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !fact.isEmpty, fact.count <= 300 else {
             throw ComputerAction.Invalid(message: "fact must be one sentence of at most 300 characters.")
         }

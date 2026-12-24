@@ -3,10 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 skydive=10456012c84261a648005dc594c07bde4c5a5370
+tailscale=6e39932dde8ba75d13a79281cb0792d78e74e79f
 mkdir -p build
 
-swiftc App/ComputerAction.swift App/WakeWord.swift App/Links.swift Tests/main.swift -o build/check
+swiftc App/ComputerAction.swift App/WakeWord.swift App/Links.swift App/HTTP.swift Tests/main.swift -o build/check
 build/check
+swiftc -swift-version 6 App/Links.swift App/HTTP.swift App/Tools.swift App/Server.swift Tests/Server/main.swift -o build/server
+build/server & node Tests/connector.mjs; kill $!
 
 if [ ! -d vendor/skydive ]; then
   git clone --quiet https://github.com/JuanQuenga/skydive-ios.git vendor/skydive
@@ -20,6 +23,21 @@ fi
   rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
   rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
   bash Scripts/build-glide-pairing.sh
+)
+
+if [ ! -d vendor/libtailscale ]; then
+  git clone --quiet https://github.com/tailscale/libtailscale.git vendor/libtailscale
+  git -C vendor/libtailscale checkout --quiet --detach "$tailscale"
+fi
+[ "$(git -C vendor/libtailscale rev-parse HEAD)" = "$tailscale" ] || { echo "vendor/libtailscale is not at $tailscale" >&2; exit 1; }
+(
+  cd vendor/libtailscale
+  make c-archive-ios
+  # Every Go module inside asks for its licence to come along.
+  GOOS=ios GOARCH=arm64 CGO_ENABLED=1 go list -deps -tags ios -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' . | sort -u | while read -r name folder; do
+    printf '\n===== %s\n\n' "$name"
+    cat "$folder"/LICENSE* "$folder"/COPYING* 2> /dev/null || true
+  done > ../../build/Tailscale-licenses.txt
 )
 
 xcodegen generate

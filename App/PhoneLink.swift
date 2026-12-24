@@ -11,11 +11,6 @@ import Foundation
 import Observation
 import PhoneProbeCore
 
-struct Failure: LocalizedError {
-    let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
-}
-
 /// Pairing, screen and touch of this iPhone, reached through LocalDevVPN.
 /// Condensed from CellUseConnection in cell-use, without its embedded tunnel, which LiveContainer cannot run.
 @MainActor @Observable

@@ -3,7 +3,8 @@ import SwiftUI
 
 struct SettingsView: View {
     let checks: [Check]
-    let relay: Check.State
+    let link: Check.State
+    let page: URL?
     let isReady: Bool
     let act: (Command) -> Void
     @AppStorage(Prefs.speaks) private var speaks: Bool
@@ -19,7 +20,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    NavigationLink { ConnectView(relay: relay, act: act) } label: { Label("Połączenie z Claude", systemImage: "link") }
+                    NavigationLink { ConnectView(link: link, page: page, act: act) } label: { Label("Połączenie z Claude", systemImage: "link") }
                     Link(destination: URL(string: "https://claude.ai/settings/usage")!) { Label("Zużycie planu", systemImage: "gauge.with.dots.needle.50percent") }
                 } header: { Text("Claude Code") } footer: {
                     Text("Proxy korzysta z Twojego planu Claude. Model wybierasz w zadaniu na claude.ai. Sonnet zużywa mniej limitu niż Opus.")
@@ -76,7 +77,7 @@ struct SettingsView: View {
                     Button("Usuń historię", role: .destructive) { act(.delete(nil)) }
                 }
             Button("Odłącz Claude", role: .destructive) { unlinks = true }
-                .confirmationDialog("Usunąć tokeny z tego telefonu? Konektor i zadanie usuń też na claude.ai.", isPresented: $unlinks, titleVisibility: .visible) {
+                .confirmationDialog("Usunąć tokeny z tego telefonu? Konektor i zadanie usuń też na claude.ai, a urządzenie „proxy” w Tailscale.", isPresented: $unlinks, titleVisibility: .visible) {
                     Button("Odłącz", role: .destructive) { act(.unlink); dismiss() }
                 }
         } footer: {
@@ -112,7 +113,7 @@ struct CheckView: View {
         .overlay {
             if checks.isEmpty {
                 ContentUnavailableView("Sprawdź, czy wszystko działa", systemImage: "stethoscope",
-                                       description: Text("Proxy przetestuje przekaźnik, zadanie Claude, ekran, mikrofon, mowę i Dynamic Island. To nie zużywa limitu."))
+                                       description: Text("Proxy przetestuje swój adres, zadanie Claude, ekran, mikrofon, mowę i Dynamic Island. To nie zużywa limitu."))
             }
         }
         .safeAreaBar(edge: .bottom) {

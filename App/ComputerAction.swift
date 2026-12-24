@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// One action from relay/tools.js, checked and translated to a touch screen.
+/// One action from Tools, checked and translated to a touch screen.
 /// Points are fractions of the screenshot, in 0..<1.
 enum ComputerAction: Equatable, Codable {
     case tap(CGPoint, count: Int)

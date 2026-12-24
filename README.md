@@ -3,7 +3,7 @@
 Asystent na iPhone'a: mówisz albo piszesz polecenie, a Claude patrzy na ekran i sam stuka, przewija i pisze w innych aplikacjach. Bez komputera, kabla i płatnego API: pracuje zwykła sesja Claude Code w chmurze, w ramach Twojego planu Claude.
 
 ```
-polecenie w Proxy → zadanie Claude Code w chmurze → konektor (relay/) → Proxy → ekran iPhone'a
+polecenie w Proxy → zadanie Claude Code w chmurze → konektor w Proxy → ekran iPhone'a
 ```
 
 ## Wymagania
@@ -11,47 +11,26 @@ polecenie w Proxy → zadanie Claude Code w chmurze → konektor (relay/) → Pr
 - iOS 27, włączony Tryb programisty, Wi-Fi.
 - LocalDevVPN z domyślnym adresem `10.7.0.1`.
 - Obraz dewelopera zamontowany przez StikDebug. Po każdym restarcie telefonu trzeba to powtórzyć.
-- Plan Claude z Claude Code (Pro lub wyższy) i własny serwer z nginx, domeną i HTTPS.
+- Plan Claude z Claude Code (Pro lub wyższy) i darmowe konto Tailscale. Aplikacja Tailscale nie jest potrzebna.
 
 ## Instalacja w LiveContainer
 
 1. Zbuduj IPA: na GitHubie w Actions uruchom „Proxy IPA” i pobierz `Proxy.ipa` z Releases, albo na Macu z Xcode 27 uruchom `bash build.sh`.
 2. Dodaj `Proxy.ipa` w LiveContainer i uruchom.
 3. Podłącz Claude według części poniżej, włącz LocalDevVPN i sparuj telefon według wskazówek na ekranie.
-4. W Ustawieniach Proxy wybierz „Sprawdź połączenie”. Proxy sprawdzi po kolei przekaźnik, zadanie, ekran, mikrofon, mowę i Dynamic Island. To nie zużywa limitu.
+4. W Ustawieniach Proxy wybierz „Sprawdź połączenie”. Proxy sprawdzi po kolei swój adres, zadanie, ekran, mikrofon, mowę i Dynamic Island. To nie zużywa limitu.
 
 ## Podłączenie Claude
 
-Robisz to raz, około 10 minut.
+Robisz to raz, na samym iPhonie, w około 15 minut. Prowadzi Cię ekran „Połączenie z Claude”.
 
-1. **Przekaźnik.** To mały program na Twoim serwerze, bo iPhone'a nie da się wywołać z internetu wprost. Serwer musi mieć domenę i działać z internetu po HTTPS na porcie 443, bo łączą się z nim serwery Anthropic. Potrzebny jest Node.js 22 lub nowszy. W folderze `relay`:
-
-   ```
-   sudo mkdir -p /opt/proxy-relay
-   sudo cp server.js tools.js package.json package-lock.json /opt/proxy-relay/
-   sudo npm ci --omit=dev --prefix /opt/proxy-relay
-   sudo cp proxy-relay.service /etc/systemd/system/
-   sudo systemctl enable --now proxy-relay
-   ```
-
-   W nginx, w bloku `server` swojej domeny z HTTPS, dodaj to i zrób `sudo nginx -t && sudo systemctl reload nginx`:
-
-   ```
-   location /proxy/ {
-       proxy_pass http://127.0.0.1:8787/;
-       proxy_http_version 1.1;
-       proxy_set_header Upgrade $http_upgrade;
-       proxy_set_header Connection $http_connection;
-   }
-   ```
-
-   Adres `https://twoja-domena.pl/proxy` wpisz w Proxy i stuknij „Połącz z przekaźnikiem”. Zrób to od razu, bo pierwszy telefon staje się właścicielem przekaźnika.
-2. **Konektor.** Na claude.ai w Customize → Connectors dodaj własny konektor o nazwie Proxy. Adres i token skopiujesz w aplikacji. Jako logowanie wybierz „Authorization: Bearer”.
+1. **Adres.** Claude musi znaleźć Twój telefon w internecie. Proxy ma wbudowaną bibliotekę Tailscale i dostaje dzięki niej własny adres `https://proxy.….ts.net` z certyfikatem. Stuknij „Włącz adres”, zaloguj się i zezwól na Funnel. Za pierwszym razem adres rozchodzi się po internecie nawet 10 minut.
+2. **Konektor.** Na claude.ai w Customize → Connectors dodaj własny konektor o nazwie Proxy. Adres i token skopiujesz w aplikacji. Jako logowanie wybierz „Authorization: Bearer”. Zrób to w oknie otwartym z Proxy, bo Claude od razu łączy się z telefonem.
 3. **Zadanie.** Na claude.ai/code/routines utwórz zadanie z instrukcją skopiowaną z Proxy i wyzwalaczem API. Claude może wymagać wybrania repozytorium. Wystarczy dowolne, najlepiej puste. Wśród konektorów zostaw tylko Proxy. Adres (Fire URL) i token zadania wklej w Proxy.
 
 Z konektora możesz też korzystać w zwykłej rozmowie w aplikacji Claude, gdy Proxy słucha.
 
-Ograniczenia: Claude w chmurze potrzebuje chwili na start, jedno zadanie można uruchomić 30 razy na godzinę, a każde polecenie zużywa limit planu. Gdy Proxy słucha, przez niecałe dwie minuty po odpowiedzi następne polecenie trafia do tej samej sesji i rusza od razu. Wyzwalacz API jest u Anthropic w fazie testów i może się zmienić.
+Ograniczenia: Claude w chmurze potrzebuje chwili na start, jedno zadanie można uruchomić 30 razy na godzinę, a każde polecenie zużywa limit planu. Gdy Proxy słucha, przez niecałe dwie minuty po odpowiedzi następne polecenie trafia do tej samej sesji i rusza od razu. Wyzwalacz API u Anthropic i Funnel w Tailscale są w fazie testów i mogą się zmienić. Tailscale domyślnie wylogowuje urządzenie po 180 dniach. Wtedy włącz adres jeszcze raz albo wyłącz wygasanie klucza w panelu Tailscale.
 
 ## Głosem
 
@@ -82,14 +61,14 @@ Bez tego pisanie też działa, ale na czas pracy Proxy włącza mikrofon, żeby 
 ## Bezpieczeństwo
 
 - Przed wysłaniem, zakupem lub usunięciem Claude ma zapytać o zgodę. To instrukcja dla modelu, a nie techniczna blokada, więc nie zostawiaj go bez nadzoru przy banku i płatnościach.
-- Zrzuty ekranu przechodzą przez Twój przekaźnik do Anthropic i zostają w sesji na claude.ai. Przekaźnik niczego nie zapisuje. Zakończ Proxy, zanim otworzysz coś, czego nie chcesz pokazywać.
-- Kto zna token konektora, może sterować telefonem, gdy Proxy działa. Jeśli wycieknie, zatrzymaj przekaźnik i usuń konektor w Claude.
+- Zrzuty ekranu trafiają prosto z telefonu do Anthropic i zostają w sesji na claude.ai. Serwery Tailscale przekazują tylko zaszyfrowany ruch. Zakończ Proxy, zanim otworzysz coś, czego nie chcesz pokazywać.
+- Kto zna token konektora, może sterować telefonem, gdy Proxy działa. Jeśli wycieknie, w Ustawieniach wybierz „Odłącz Claude” i połącz się od nowa. Adres jest publiczny, ale bez tokenu nic nie zrobi, a poza pracą Proxy jest wyłączony.
 - Tokeny są w Pęku kluczy, a historia i skróty tylko w plikach Proxy na telefonie. Token zadania potrafi jedynie uruchomić to zadanie.
 - Proxy nie loguje się na Twoje konto Claude i nie zna jego hasła.
 
 ## Sprawdzenie kodu
 
-`bash build.sh` na Macu buduje IPA i uruchamia testy aplikacji, a `npm test` w folderze `relay` testuje przekaźnik z udawanym telefonem.
+`bash build.sh` na Macu z Xcode 27, Go i Node.js uruchamia testy logiki i konektora, a potem buduje IPA. Konektor jest testowany z udawanym telefonem.
 
 ## Polskie znaki
 

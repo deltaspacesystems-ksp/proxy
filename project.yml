@@ -43,6 +43,7 @@ targets:
       - path: App
       - path: vendor/skydive/Runtime/Sources/PhoneProbeRouting
       - { path: NOTICE, buildPhase: resources }
+      - { path: build/Tailscale-licenses.txt, buildPhase: resources }
       - { path: vendor/skydive/LICENSE, buildPhase: resources }
       - { path: vendor/skydive/THIRD_PARTY_NOTICES.md, buildPhase: resources }
       - { path: vendor/skydive/Licenses/DeviceHub-MIT.txt, buildPhase: resources }
@@ -51,6 +52,9 @@ targets:
       - { target: DeviceHubLive, embed: false }
       - framework: vendor/skydive/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
         embed: false
+      - sdk: libresolv.tbd
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
       - { package: CellUse, product: CellUse }
       - { package: CellUseNative, product: PhoneProbeCore }
       - { package: CellUseNative, product: CellUseRuntime }
@@ -72,6 +76,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, processing]
         BGTaskSchedulerPermittedIdentifiers: [app.proxy.phone.bgtask.*]
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         NSMicrophoneUsageDescription: Proxy słucha Twoich poleceń, także gdy używasz innych aplikacji.
         NSSpeechRecognitionUsageDescription: Proxy zamienia Twoje polecenia głosowe na tekst.
         NSLocalNetworkUsageDescription: Proxy łączy się z tym iPhone’em, żeby widzieć ekran i stukać za Ciebie.
@@ -82,6 +87,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.proxy.phone
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: App/Proxy-Bridging-Header.h
+        HEADER_SEARCH_PATHS: [$(inherited), $(SRCROOT)/vendor/libtailscale]
+        OTHER_LDFLAGS: [$(inherited), $(SRCROOT)/vendor/libtailscale/libtailscale_ios.a]
         TARGETED_DEVICE_FAMILY: "1"
 schemes:
   Proxy:

@@ -10,8 +10,8 @@ struct Pref<Value: Sendable>: Sendable {
 }
 
 enum Prefs {
-    /// Addresses of the user's relay and of their task on claude.ai. The tokens are in `Secret`.
-    static let relay = Pref(key: "relay", standard: "")
+    /// Addresses of this phone on the internet and of the user's task on claude.ai. The tokens are in `Secret`.
+    static let address = Pref(key: "address", standard: "")
     static let task = Pref(key: "task", standard: "")
     static let speaks = Pref(key: "speaks", standard: true)
     static let rate = Pref(key: "rate", standard: 0.5)

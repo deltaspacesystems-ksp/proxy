@@ -6,7 +6,7 @@ enum Mode: Equatable {
 }
 
 enum Command {
-    case relay, copyToken, copyInstructions, task(token: String), unlink
+    case openAddress, closeAddress, visit(URL?), copyToken, copyInstructions, task(token: String), unlink
     case pair, start, stop, send(String)
     /// Nil deletes the whole history.
     case delete(Job.ID?)
@@ -19,7 +19,8 @@ struct HomeView: View {
     let jobs: [Job]
     var shortcuts: [Shortcut] = []
     var checks: [Check] = []
-    var relay = Check.State.waiting
+    var link = Check.State.waiting
+    var page: URL?
     var doing = ""
     let problem: String?
     var level: () -> Double = { 0 }
@@ -67,12 +68,12 @@ struct HomeView: View {
         .tint(.primary)
         .sensoryFeedback(.impact, trigger: isLive)
         .sheet(isPresented: $showsSettings) {
-            SettingsView(checks: checks, relay: relay, isReady: isReady, act: act)
+            SettingsView(checks: checks, link: link, page: page, isReady: isReady, act: act)
                 .navigationTransition(.zoom(sourceID: "settings", in: space))
         }
         .sheet(isPresented: $connects) {
             NavigationStack {
-                ConnectView(relay: relay, act: act).toolbar {
+                ConnectView(link: link, page: page, act: act).toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Zamknij", systemImage: "xmark") { connects = false } }
                 }
             }
@@ -180,10 +181,10 @@ struct HomeView: View {
 
     private var claudeNote: some View {
         steps([
-            "Uruchom przekaźnik na swoim serwerze.",
+            "Włącz adres tego iPhone’a. Wystarczy darmowe konto Tailscale.",
             "Dodaj Proxy jako konektor w Claude.",
             "Utwórz zadanie Claude Code, które Proxy będzie uruchamiać."
-        ], note: "Zajmie to około 10 minut i robisz to tylko raz. Gdy Proxy pracuje, zrzuty ekranu i polecenia trafiają do Anthropic, a mowę może przetwarzać Apple.")
+        ], note: "Zajmie to około 15 minut i robisz to tylko raz. Nie potrzebujesz komputera. Gdy Proxy pracuje, zrzuty ekranu i polecenia trafiają do Anthropic, a mowę może przetwarzać Apple.")
     }
 
     private var pairingSteps: some View {

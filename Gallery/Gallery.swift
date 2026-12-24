@@ -27,7 +27,7 @@ struct Gallery: View {
         switch state {
         case "text": Text(verbatim: "Proxy")
         case "claude": home(.needsClaude)
-        case "connect": page { ConnectView(relay: .passed, act: { _ in }) }
+        case "connect": page { ConnectView(link: .passed, page: nil, act: { _ in }) }
         case "pair": home(.needsPairing)
         case "code": home(.pairing(code: "482913"))
         case "problem": home(.off, problem: "Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")
@@ -40,7 +40,7 @@ struct Gallery: View {
         case "job": page { JobView(job: Self.jobs[0], isReady: true, act: { _ in }) }
         case "job-text": page { JobView(job: Self.withoutPictures, isReady: true, act: { _ in }) }
         case "history": page { HistoryView(jobs: Self.jobs, act: { _ in }) }
-        case "settings": SettingsView(checks: [], relay: .passed, isReady: true, act: { _ in })
+        case "settings": SettingsView(checks: [], link: .passed, page: nil, isReady: true, act: { _ in })
         case "check": page { CheckView(checks: Self.checks, isReady: true, act: { _ in }) }
         case "shortcut": ShortcutEditor(shortcut: Shortcut.starters[2], isNew: false, act: { _ in })
         case "off-used": home(.off, jobs: Self.jobs)
@@ -58,7 +58,7 @@ struct Gallery: View {
     }
 
     private static let checks = [
-        Check(id: "Przekaźnik", state: .passed),
+        Check(id: "Adres iPhone’a w internecie", state: .passed),
         Check(id: "Zadanie Claude Code", state: .passed),
         Check(id: "Ekran i dotyk telefonu", state: .failed("Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")),
         Check(id: "Mikrofon", state: .running),

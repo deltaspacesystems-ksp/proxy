@@ -59,14 +59,18 @@ check(commandAfterName("aproksymacja funkcji") == nil, "name inside another word
 check(meansStop("dobra, stop!"), "stop")
 check(!meansStop("ile jest stopni"), "stop inside another word")
 
-check(relayURL(" Dom.example.com/proxy/ ")?.absoluteString == "https://dom.example.com/proxy", "pasted relay address")
-check(relayURL("https://dom.example.com/mcp")?.absoluteString == "https://dom.example.com", "pasted connector address")
-for wrong in ["", "proxy", "http://example.com", "https://user@example.com", "https://example.com:8080"] {
-    check(relayURL(wrong) == nil, "relay address \(wrong)")
-}
 let fire = "https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire"
 check(claudeTaskURL(fire + "\n")?.absoluteString == fire, "pasted task address")
 for wrong in ["https://api.anthropic.com.evil.com/v1/claude_code/routines/a/fire", "https://evil.com/?" + fire, fire + "/../../x", "http" + fire.dropFirst(5)] {
     check(claudeTaskURL(wrong) == nil, "the task token must not go to \(wrong)")
+}
+
+let post = "POST /mcp?x=1 HTTP/1.1\r\nHost: a\r\nAUTHORIZATION: Bearer  t \r\nContent-Length: 4\r\n\r\n"
+check(try HTTPRequest(Data(post.dropLast(3).utf8)) == nil && HTTPRequest(Data((post + "abc").utf8)) == nil, "waits for the whole request")
+let request = try HTTPRequest(Data((post + "abcdef").utf8))!
+check(request.method == "POST" && request.path == "/mcp" && request.headers["authorization"] == "Bearer  t" && request.body == Data("abcd".utf8), "request")
+for wrong in ["\r\n\r\n", "GET / SMTP\r\n\r\n", "GET / HTTP/1.1\r\nContent-Length: -1\r\n\r\n", "GET / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", String(repeating: "a", count: 20_000)] {
+    do { _ = try HTTPRequest(Data(wrong.utf8)); fatalError("FAILED: accepted \(wrong.prefix(60))") } catch is HTTPRequest.Invalid {}
 }
 print("Self-check OK")

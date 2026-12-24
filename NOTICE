@@ -8,5 +8,7 @@ cell-use and Skydive iOS at a pinned revision:
   https://github.com/Raynan00/cell-use
   Skydive iOS, Apache-2.0, https://github.com/JuanQuenga/skydive-ios
   Device Hub iOS, MIT, https://github.com/JaviSoto/device-hub-ios
+  libtailscale, BSD-3-Clause, https://github.com/tailscale/libtailscale
+  (its Go modules and their licences are in Tailscale-licenses.txt inside the app)
 
-Proxy is not affiliated with Anthropic, Apple, OpenAI or these projects.
+Proxy is not affiliated with Anthropic, Apple, OpenAI, Tailscale or these projects.
