@@ -1,0 +1,21 @@
+name: Gallery
+targets:
+  Gallery:
+    type: application
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - Gallery.swift
+      - ../App/UI
+      - ../App/ComputerAction.swift
+      - ../App/Assets.xcassets
+    info:
+      path: ../build/gallery/Info.plist
+      properties:
+        UILaunchScreen: {}
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: app.proxy.gallery
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"

@@ -5,17 +5,10 @@ import UIKit
 /// The computer use loop: Claude looks at the screen, asks for actions, the phone performs them.
 @MainActor @Observable
 final class Assistant {
-    struct Line: Identifiable {
-        enum Author { case user, step, claude }
-        let id = UUID()
-        let author: Author
-        let text: String
-    }
-
-    private(set) var lines: [Line] = []
+    private(set) var jobs: [Job] = []
     private(set) var running = false
     /// Claude asked something, so the next sentence is the answer even without the name.
-    var awaitsAnswer: Bool { lines.last.map { $0.author == .claude && $0.text.hasSuffix("?") } ?? false }
+    private(set) var awaitsAnswer = false
     @ObservationIgnored var onReply: (String) -> Void = { _ in }
     @ObservationIgnored private let phone: PhoneLink
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -24,22 +17,29 @@ final class Assistant {
     /// Results owed to the last tool calls; they open the next user message.
     @ObservationIgnored private var pending: [[String: Any]] = []
     @ObservationIgnored private var images = 0
-    @ObservationIgnored private var shotSize = CGSize.zero
+    @ObservationIgnored private var shot: (size: CGSize, jpeg: Data)?
 
     init(phone: PhoneLink) { self.phone = phone }
 
     func run(_ command: String, key: String) {
         guard !running else { return }
         running = true
-        lines.append(Line(author: .user, text: command))
+        // shortcut: pictures of the last 20 requests stay in memory, save them to disk if a history is ever needed
+        if jobs.count == 20 { jobs.removeFirst() }
+        jobs.append(Job(request: command))
         task = Task {
             let reply: String
             do { reply = try await work(command, key: key) } catch {
                 reply = Task.isCancelled ? "Zatrzymane." : error.localizedDescription
             }
             running = false
-            guard reply != "-" else { return } // Claude heard something that was not meant for it
-            lines.append(Line(author: .claude, text: reply))
+            awaitsAnswer = reply.hasSuffix("?")
+            guard reply != "-" else { jobs.removeLast(); return } // Claude heard something that was not meant for it
+            updateJob {
+                $0.reply = reply
+                $0.lastScreen = shot?.jpeg
+                $0.seconds = Int(Date().timeIntervalSince($0.started))
+            }
             onReply(reply)
         }
     }
@@ -49,7 +49,13 @@ final class Assistant {
     func startOver() {
         guard !running else { return }
         forget()
-        lines = []
+        jobs = []
+        awaitsAnswer = false
+    }
+
+    private func updateJob(_ change: (inout Job) -> Void) {
+        guard !jobs.isEmpty else { return }
+        change(&jobs[jobs.count - 1])
     }
 
     private func forget() { messages = []; pending = []; images = 0 }
@@ -81,8 +87,7 @@ final class Assistant {
                 pending = calls.map { Self.result($0, Self.halted, failed: true) }
                 return text.isEmpty ? "Claude skończył bez odpowiedzi. Sprawdź ekran." : text
             }
-            if !text.isEmpty { lines.append(Line(author: .step, text: text)) }
-            content = await answer(calls)
+            content = await answer(calls, note: text.isEmpty ? nil : text)
             if Task.isCancelled {
                 pending = content
                 throw CancellationError()
@@ -97,18 +102,19 @@ final class Assistant {
     ]
 
     /// Runs a batch in order and stops at the first failure. Every call gets an answer.
-    private func answer(_ calls: [[String: Any]]) async -> [[String: Any]] {
+    private func answer(_ calls: [[String: Any]], note: String?) async -> [[String: Any]] {
         var results: [[String: Any]] = []
         var failed = false
         for (index, call) in calls.enumerated() {
             if failed { results.append(Self.result(call, Self.halted, failed: true)); continue }
             do {
-                let action = try ComputerAction(name: call["name"] as? String ?? "", input: call["input"] as? [String: Any] ?? [:], size: shotSize)
+                let action = try ComputerAction(name: call["name"] as? String ?? "", input: call["input"] as? [String: Any] ?? [:], size: shot?.size ?? .zero)
                 var content: [[String: Any]]
                 switch action {
                 case .screenshot: content = [try await screenshot()]
                 case .zoom(let region): content = [try await screenshot(of: region)]
                 default:
+                    updateJob { $0.steps.append(Job.Step(screen: shot?.jpeg, action: action, note: index == 0 ? note : nil)) }
                     try await phone.perform(action)
                     content = [["type": "text", "text": "OK"]]
                     // Saves a round trip: Claude sees the outcome of every batch.
@@ -145,7 +151,7 @@ final class Assistant {
             UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
         }
         images += 1
-        if region == nil { shotSize = size }
+        if region == nil { shot = (size, jpeg) }
         return ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]]
     }
 

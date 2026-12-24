@@ -35,7 +35,8 @@ for (direction, amount, y) in [("down", 3, 728), ("down", 50, 1455), ("up", 50, 
 }
 rejects("scroll", #"{"scroll_direction":"down","scroll_amount":0}"#)
 
-check(try action("type", #"{"text":"Aż"}"#) == .type([.init(base: "A", option: false), .init(base: "z", option: true)]), "Polish letters")
+check(try action("type", #"{"text":"Aż"}"#) == .type("Aż"), "Polish letters")
+check(ComputerAction.keystroke("ż") == ComputerAction.Keystroke(base: "z", option: true), "small Polish letter")
 check(ComputerAction.keystroke("Ź") == ComputerAction.Keystroke(base: "X", option: true), "capital Polish letter")
 rejects("type", #"{"text":"ok 👍"}"#)
 rejects("type", #"{"text":""}"#)

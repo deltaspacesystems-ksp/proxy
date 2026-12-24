@@ -8,7 +8,10 @@ struct ProxyApp: App {
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
-        WindowGroup { ProxyView(proxy: proxy) }
+        WindowGroup {
+            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, problem: proxy.problem,
+                     level: { proxy.voice.level }, act: proxy.act)
+        }
             // Coming back to Proxy is the emergency brake that works without the voice.
             .onChange(of: phase) { _, now in if now == .active { proxy.assistant.stop() } }
     }
@@ -21,7 +24,7 @@ final class ProxyModel {
     let assistant: Assistant
     private(set) var hasKey = APIKey.load() != nil
     private(set) var busy = false
-    var problem: String?
+    private(set) var problem: String?
 
     init() {
         assistant = Assistant(phone: phone)
@@ -38,7 +41,34 @@ final class ProxyModel {
         }
     }
 
-    func start() {
+    var mode: Mode {
+        guard hasKey else { return .needsKey }
+        switch phone.state {
+        case .needsPairing: return .needsPairing
+        case .pairing(let code): return .pairing(code: code)
+        case .connecting: return .connecting
+        case .idle, .ready: break
+        }
+        guard voice.on else { return busy ? .connecting : .off }
+        if let job = assistant.jobs.last {
+            if assistant.running { return .working(job.request) }
+            if assistant.awaitsAnswer, voice.heard.isEmpty, let question = job.reply { return .asking(question) }
+        }
+        return .listening(heard: voice.heard)
+    }
+
+    func act(_ command: Command) {
+        switch command {
+        case .save(let key): save(key: key)
+        case .pair: pair()
+        case .start: start()
+        case .stop: stop()
+        case .send(let text): send(text)
+        case .startOver: assistant.startOver()
+        }
+    }
+
+    private func start() {
         attempt {
             try await self.voice.start()
             do { try await self.phone.connect() } catch {
@@ -49,13 +79,13 @@ final class ProxyModel {
         }
     }
 
-    func stop() {
+    private func stop() {
         assistant.stop()
         voice.stop()
         Task { await phone.disconnect() }
     }
 
-    func pair() {
+    private func pair() {
         attempt {
             self.assistant.stop()
             // The open microphone keeps the pairing alive while the user is in Settings.
@@ -65,13 +95,13 @@ final class ProxyModel {
         }
     }
 
-    func send(_ command: String) {
+    private func send(_ command: String) {
         guard let key = APIKey.load() else { hasKey = false; return }
         problem = nil
         assistant.run(command, key: key)
     }
 
-    func save(key: String?) {
+    private func save(key: String?) {
         APIKey.save(key)
         hasKey = APIKey.load() != nil
         if key != nil, !hasKey { problem = "Nie udało się zapisać klucza w Pęku kluczy." }
@@ -85,104 +115,6 @@ final class ProxyModel {
             do { try await work() } catch { problem = error.localizedDescription }
             busy = false
         }
-    }
-}
-
-struct ProxyView: View {
-    let proxy: ProxyModel
-    @State private var key = ""
-    @State private var command = ""
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let problem = proxy.problem {
-                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                }
-                if !proxy.hasKey { keySection } else {
-                    pairingSection
-                    if proxy.voice.on, proxy.phone.state == .ready { conversation }
-                }
-            }
-            .navigationTitle("Proxy")
-            .toolbar {
-                Menu("Więcej", systemImage: "ellipsis.circle") {
-                    Button("Nowa rozmowa") { proxy.assistant.startOver() }.disabled(proxy.assistant.running)
-                    Button("Sparuj ponownie") { proxy.pair() }.disabled(proxy.busy)
-                    Button("Usuń klucz API", role: .destructive) { proxy.save(key: nil) }
-                }
-            }
-            .safeAreaInset(edge: .bottom) { if proxy.hasKey { controls } }
-        }
-    }
-
-    private var keySection: some View {
-        Section {
-            SecureField("Klucz API Claude", text: $key)
-            Button("Zapisz") {
-                proxy.save(key: key.trimmingCharacters(in: .whitespacesAndNewlines))
-                key = ""
-            }.disabled(key.isEmpty)
-        } footer: {
-            Text("Klucz utworzysz na platform.claude.com. Zostaje w Pęku kluczy tego telefonu. Gdy Proxy działa, zrzuty ekranu i polecenia trafiają do Anthropic, a mowę może przetwarzać Apple. Zużycie płacisz osobno od abonamentu Claude.")
-        }
-    }
-
-    @ViewBuilder private var pairingSection: some View {
-        switch proxy.phone.state {
-        case .needsPairing:
-            Section("Pierwsze parowanie") {
-                Text("1. Stuknij „Sparuj” i zapamiętaj kod.\n2. Otwórz Ustawienia → Prywatność i ochrona → Tryb programisty.\n3. Wybierz Proxy i wpisz kod, potem wróć tutaj.")
-                Button("Sparuj") { proxy.pair() }.disabled(proxy.busy)
-            }
-        case .pairing(let code):
-            Section("Wpisz w Trybie programisty") {
-                if let code { Text(code).font(.system(.largeTitle, design: .monospaced).bold()).privacySensitive() }
-                else { ProgressView("Przygotowuję kod…") }
-            }
-        case .connecting:
-            ProgressView("Łączę się z ekranem…")
-        case .idle:
-            Text("Włącz LocalDevVPN i Wi-Fi, potem stuknij Start. Potem w dowolnej aplikacji mów „Proxy, …” i polecenie. Słowo „stop” albo powrót do Proxy przerywa pracę.")
-                .foregroundStyle(.secondary)
-        case .ready:
-            EmptyView()
-        }
-    }
-
-    @ViewBuilder private var conversation: some View {
-        Section(proxy.voice.heard.isEmpty ? "Powiedz „Proxy, …”" : proxy.voice.heard) {
-            HStack {
-                TextField("albo wpisz polecenie", text: $command).onSubmit(send)
-                Button("Wyślij", systemImage: "arrow.up.circle.fill", action: send)
-                    .labelStyle(.iconOnly).disabled(command.isEmpty || proxy.assistant.running)
-            }
-        }
-        Section {
-            ForEach(proxy.assistant.lines.reversed()) { line in
-                Text(line.text)
-                    .fontWeight(line.author == .user ? .semibold : .regular)
-                    .foregroundStyle(line.author == .step ? .secondary : .primary)
-            }
-        }
-    }
-
-    private var controls: some View {
-        Button {
-            proxy.voice.on ? proxy.stop() : proxy.start()
-        } label: {
-            Text(proxy.voice.on ? "Zakończ" : "Start").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(proxy.voice.on ? .red : .accentColor)
-        .disabled(proxy.busy)
-        .padding()
-    }
-
-    private func send() {
-        guard !command.isEmpty, !proxy.assistant.running else { return }
-        proxy.send(command)
-        command = ""
     }
 }
 

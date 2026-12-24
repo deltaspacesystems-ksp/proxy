@@ -11,7 +11,7 @@ Asystent głosowy na iPhone'a: mówisz polecenie, a Claude patrzy na ekran i sam
 
 ## Instalacja w LiveContainer
 
-1. Zbuduj IPA: na GitHubie w Actions uruchom „Proxy IPA” i pobierz artefakt `Proxy`, albo na Macu z Xcode 27 uruchom `bash build.sh`.
+1. Zbuduj IPA: na GitHubie w Actions uruchom „Proxy IPA” i pobierz `Proxy.ipa` z Releases, albo na Macu z Xcode 27 uruchom `bash build.sh`.
 2. Dodaj `Proxy.ipa` w LiveContainer i uruchom.
 3. Wpisz klucz API, włącz LocalDevVPN, stuknij Start i sparuj telefon według wskazówek na ekranie.
 

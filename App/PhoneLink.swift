@@ -191,8 +191,8 @@ final class PhoneLink {
             try await PhoneInputDelivery.deliver(
                 .swipe(fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, duration: 0.35),
                 settleVertical: true, contextIsValid: { self.session != nil }, send: send)
-        case let .type(keys):
-            for key in keys {
+        case let .type(text):
+            for key in text.compactMap(ComputerAction.keystroke) {
                 let native: DeviceKey = key.base == "\n" ? .return : key.base == "\t" ? .tab : .character(key.base)
                 try await session.command(.keyTap(native, modifiers: key.option ? .option : []))
                 try await Task.sleep(for: .milliseconds(50))

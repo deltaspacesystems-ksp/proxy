@@ -9,7 +9,7 @@ enum ComputerAction: Equatable {
     case tap(CGPoint, count: Int)
     case longPress(CGPoint)
     case swipe(from: CGPoint, to: CGPoint)
-    case type([Keystroke])
+    case type(String)
     case key(String, modifiers: Set<String>, count: Int)
     case home
     case wait(Double)
@@ -89,12 +89,11 @@ enum ComputerAction: Equatable {
             }
         case "type":
             // Check everything first, so a bad character never leaves half of the text typed.
-            self = .type(try text().map { (character: Character) throws -> Keystroke in
-                guard let key = Self.keystroke(character) else {
-                    throw Invalid(message: "Nothing was typed: \"\(character)\" is not available. Use ASCII and Polish letters only.")
-                }
-                return key
-            })
+            let typed = try text()
+            if let character = typed.first(where: { Self.keystroke($0) == nil }) {
+                throw Invalid(message: "Nothing was typed: \"\(character)\" is not available. Use ASCII and Polish letters only.")
+            }
+            self = .type(typed)
         case "key":
             var parts = try text().split(separator: "+").map { $0.lowercased() }
             guard let key = parts.popLast() else { throw Invalid(message: "text must name a key.") }

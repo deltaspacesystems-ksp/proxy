@@ -8,6 +8,8 @@ import Speech
 final class Voice {
     private(set) var on = false
     private(set) var heard = ""
+    /// Loudness of the microphone, 0...1.
+    var level: Double { feed.level }
     /// Called with every partial transcript, then once with `true` after a pause in speech.
     @ObservationIgnored var onHeard: (String, Bool) -> Void = { _, _ in }
     @ObservationIgnored private let engine = AVAudioEngine()
@@ -118,9 +120,14 @@ final class Voice {
 private final class MicrophoneFeed: @unchecked Sendable {
     private let lock = NSLock()
     private var current: SFSpeechAudioBufferRecognitionRequest?
+    private var loudness = 0.0
     var request: SFSpeechAudioBufferRecognitionRequest? {
         get { lock.withLock { current } }
         set { lock.withLock { current = newValue } }
+    }
+    var level: Double {
+        get { lock.withLock { loudness } }
+        set { lock.withLock { loudness = newValue } }
     }
 }
 
@@ -128,7 +135,19 @@ private final class MicrophoneFeed: @unchecked Sendable {
 // which would crash the app at the first callback.
 
 private func tap(_ node: AVAudioInputNode, into feed: MicrophoneFeed) {
-    node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buffer, _ in feed.request?.append(buffer) }
+    node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buffer, _ in
+        feed.request?.append(buffer)
+        feed.level = loudness(buffer)
+    }
+}
+
+/// -50 dB is a quiet room, -10 dB is loud speech.
+private func loudness(_ buffer: AVAudioPCMBuffer) -> Double {
+    guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+    var sum: Float = 0
+    for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
+    let decibels = 10 * log10(Double(sum) / Double(buffer.frameLength) + 1e-9)
+    return min(max((decibels + 50) / 40, 0), 1)
 }
 
 private func speechAllowed() async -> Bool {
