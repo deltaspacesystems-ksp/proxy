@@ -8,6 +8,8 @@ import Speech
 final class Voice {
     private(set) var on = false
     private(set) var heard = ""
+    /// Why speech recognition keeps failing.
+    private(set) var problem: String?
     /// Loudness of the microphone, 0...1.
     var level: Double { feed.level }
     /// Called with every partial transcript, then once with `true` after a pause in speech.
@@ -19,6 +21,7 @@ final class Voice {
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var watchers: [Task<Void, Never>] = []
+    @ObservationIgnored private var failures = 0
 
     /// Opens the microphone. Nothing is transcribed until `listen()`.
     func start() async throws {
@@ -47,7 +50,7 @@ final class Voice {
         listening = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.hearOne(recognizer)
-                try? await Task.sleep(for: .milliseconds(300))
+                try? await Task.sleep(for: .milliseconds(300 + 500 * min(self?.failures ?? 0, 10)))
             }
         }
     }
@@ -55,6 +58,7 @@ final class Voice {
     func stop() {
         listening?.cancel(); listening = nil
         watchers.forEach { $0.cancel() }; watchers = []
+        failures = 0; problem = nil
         discard()
         speaker.stopSpeaking(at: .immediate)
         engine.stop()
@@ -91,20 +95,31 @@ final class Voice {
         while speaker.isSpeaking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard !Task.isCancelled else { return }
         let current = SFSpeechAudioBufferRecognitionRequest()
-        current.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        // iOS may claim on-device support without having the Polish model, so a failure falls back to Apple's servers.
+        current.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition && failures == 0
+        current.contextualStrings = ["Proxy"]
         request = current
         feed.request = current
         var text = ""
         var silence: Task<Void, Never>?
-        for await partial in transcripts(recognizer, current) {
-            guard request === current else { break }
-            text = partial
-            heard = partial
-            onHeard(partial, false)
-            silence?.cancel()
-            silence = Task {
-                try? await Task.sleep(for: .seconds(1.5))
-                if !Task.isCancelled { current.endAudio() }
+        do {
+            for try await partial in transcripts(recognizer, current) {
+                guard request === current else { break }
+                failures = 0; problem = nil
+                text = partial
+                heard = partial
+                onHeard(partial, false)
+                silence?.cancel()
+                silence = Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    if !Task.isCancelled { current.endAudio() }
+                }
+            }
+        } catch {
+            // 1110 only means that nobody spoke.
+            if request === current, text.isEmpty, (error as NSError).code != 1110 { failures += 1 }
+            if failures >= 3 {
+                problem = "Nie rozpoznaję mowy: \(error.localizedDescription) Sprawdź internet i włącz Dyktowanie: Ustawienia → Ogólne → Klawiatura."
             }
         }
         silence?.cancel()
@@ -156,11 +171,11 @@ private func speechAllowed() async -> Bool {
     }
 }
 
-private func transcripts(_ recognizer: SFSpeechRecognizer, _ request: SFSpeechAudioBufferRecognitionRequest) -> AsyncStream<String> {
-    AsyncStream { continuation in
+private func transcripts(_ recognizer: SFSpeechRecognizer, _ request: SFSpeechAudioBufferRecognitionRequest) -> AsyncThrowingStream<String, Error> {
+    AsyncThrowingStream { continuation in
         nonisolated(unsafe) let task = recognizer.recognitionTask(with: request) { result, error in
             if let text = result?.bestTranscription.formattedString, !text.isEmpty { continuation.yield(text) }
-            if error != nil || result?.isFinal == true { continuation.finish() }
+            if let error { continuation.finish(throwing: error) } else if result?.isFinal == true { continuation.finish() }
         }
         continuation.onTermination = { _ in task.cancel() }
     }

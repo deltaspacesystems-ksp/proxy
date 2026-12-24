@@ -9,7 +9,7 @@ struct ProxyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, problem: proxy.problem,
+            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, problem: proxy.problem ?? proxy.voice.problem,
                      level: { proxy.voice.level }, act: proxy.act)
         }
             // Coming back to Proxy is the emergency brake that works without the voice.
@@ -25,6 +25,8 @@ final class ProxyModel {
     private(set) var hasKey = APIKey.load() != nil
     private(set) var busy = false
     private(set) var problem: String?
+    /// Only the name was said, so the next sentence is the command.
+    @ObservationIgnored private var called = false
 
     init() {
         assistant = Assistant(phone: phone)
@@ -33,10 +35,11 @@ final class ProxyModel {
             guard let self else { return }
             if assistant.running {
                 if text.lowercased().contains("stop") { assistant.stop() }
-            } else if finished, assistant.awaitsAnswer || text.range(of: "pro(x|ks)[yi]", options: [.regularExpression, .caseInsensitive]) != nil {
-                // Without the name, a video or a person nearby could give Claude commands.
-                // Polish speech recognition may write the name as it sounds: "proksi".
-                send(text)
+            } else if finished, let command = commandAfterName(text) ?? (called || assistant.awaitsAnswer ? text : nil) {
+                called = command.isEmpty
+                // In another app the voice is the only sign that Proxy heard anything.
+                voice.say(called ? "Słucham." : "Robię.")
+                if !called { send(command) }
             }
         }
     }

@@ -1,4 +1,4 @@
-// Self-check for the only logic that can send a wrong tap: build.sh compiles it with App/ComputerAction.swift.
+// Self-check for the logic that decides what is tapped and which speech is a command. build.sh runs it.
 import Foundation
 
 let screen = CGSize(width: 672, height: 1456)
@@ -47,4 +47,10 @@ check(try action("key", #"{"text":"cmd+a","repeat":2}"#) == .key("a", modifiers:
 rejects("key", #"{"text":"F13"}"#)
 rejects("key", #"{"text":"+"}"#)
 check(try action("wait", #"{"duration":300}"#) == .wait(30), "wait is capped")
-print("ComputerAction OK")
+
+check(commandAfterName("Proxy, włącz budzik na siódmą") == "Włącz budzik na siódmą", "command after the name")
+check(commandAfterName("no i wtedy proksi otwórz mapy.") == "Otwórz mapy", "name as it sounds, speech before it dropped")
+check(commandAfterName("Proxy") == "", "only the name")
+check(commandAfterName("włącz budzik") == nil, "no name")
+check(commandAfterName("aproksymacja funkcji") == nil, "name inside another word")
+print("Self-check OK")
