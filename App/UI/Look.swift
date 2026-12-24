@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// Black and white while Proxy is off. Yellow means it can hear, see or act, and marks every touch.
+/// System colours, type and Liquid Glass. The only colour of its own is yellow: Proxy can hear, see or act.
 enum Look {
-    static let paper = Color(light: 0xF1F2F4, dark: 0x0F1114)
-    static let card = Color(light: 0xFFFFFF, dark: 0x1B1E23)
-    static let ink = Color(light: 0x14171C, dark: 0xF4F5F7)
-    static let quiet = Color(light: 0x5C6370, dark: 0x9AA1AD)
     static let live = Color(light: 0xFFD21F, dark: 0xFFD21F)
-    /// Always dark: text and outlines on yellow.
+    /// Always dark: text, symbols and outlines on yellow.
     static let onLive = Color(light: 0x14171C, dark: 0x14171C)
+    /// The same yellow, darkened for light mode until text in it is readable.
+    static let accent = Color(light: 0x8A5F00, dark: 0xFFD21F)
 }
 
 extension Color {
@@ -21,53 +19,89 @@ extension Color {
     }
 }
 
-extension Font {
-    static let headline1 = Font.system(.largeTitle, weight: .bold).width(.expanded)
-    static let request = Font.system(.headline, weight: .semibold)
-    static let mark = Font.system(.subheadline, weight: .bold).width(.expanded)
-}
+/// Soft colour behind the glass. It warms up and drifts while Proxy is on.
+struct Backdrop: View {
+    let live: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
 
-/// The one filled button of a setup step.
-struct WideButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
+    private static let calm: [Color] = [
+        Color(light: 0xF4F6FA, dark: 0x0B0D12), Color(light: 0xE6ECF7, dark: 0x11151E), Color(light: 0xF4F6FA, dark: 0x0B0D12),
+        Color(light: 0xE9EDF6, dark: 0x10131B), Color(light: 0xD3DFF3, dark: 0x1D2740), Color(light: 0xF3EFE4, dark: 0x14141A),
+        Color(light: 0xF7F7F9, dark: 0x08090D), Color(light: 0xEEF0F6, dark: 0x0E1017), Color(light: 0xF7F7F9, dark: 0x08090D)
+    ]
+    private static let warm: [Color] = [
+        Color(light: 0xFFF8E1, dark: 0x14100A), Color(light: 0xFFEFB8, dark: 0x2A2008), Color(light: 0xFFF8E1, dark: 0x14100A),
+        Color(light: 0xFFF1C4, dark: 0x241A08), Color(light: 0xFFDD66, dark: 0x5C4406), Color(light: 0xFFE6B0, dark: 0x33200A),
+        Color(light: 0xFBF9F4, dark: 0x0B0A08), Color(light: 0xFFF6DC, dark: 0x171208), Color(light: 0xFBF9F4, dark: 0x0B0A08)
+    ]
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .foregroundStyle(Look.paper)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background(Look.ink, in: .capsule)
-            .opacity(!enabled ? 0.35 : configuration.isPressed ? 0.7 : 1)
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !live || still)) { time in
+            MeshGradient(width: 3, height: 3, points: points(at: time.date), colors: live ? Self.warm : Self.calm)
+        }
+        .animation(.smooth(duration: 1), value: live)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private func points(at date: Date) -> [SIMD2<Float>] {
+        let turn = live && !still ? date.timeIntervalSinceReferenceDate * 0.7 : 0
+        let centre = SIMD2<Float>(Float(0.5 + 0.18 * sin(turn)), Float(0.32 + 0.1 * cos(turn * 1.3)))
+        return [[0, 0], [0.5, 0], [1, 0], [0, 0.4], centre, [1, 0.45], [0, 1], [0.5, 1], [1, 1]]
     }
 }
 
-/// The logo and the main control: a ring with a point of touch in it.
-struct TouchPoint: View {
+/// The state of Proxy as one glass disc. Its rings follow the voice, or beat steadily while Claude works.
+struct Orb: View {
+    let symbol: String
     let live: Bool
     let working: Bool
     let level: () -> Double
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        ZStack {
-            if live, !still {
-                TimelineView(.periodic(from: .now, by: 0.1)) { time in
-                    // Listening follows the voice. Working taps in a steady rhythm.
-                    let beat = working ? (Int(time.date.timeIntervalSinceReferenceDate * 10) % 10 < 3 ? 0.8 : 0) : level()
-                    ZStack {
-                        ForEach(1..<4) { ring in
-                            Circle().strokeBorder(Look.live, lineWidth: 2)
-                                .opacity(beat * (1 - Double(ring) * 0.22))
-                                .scaleEffect(1 + beat * Double(ring) * 0.3)
-                        }
-                    }
-                    .animation(.smooth(duration: 0.3), value: beat)
+        Image(systemName: symbol)
+            .font(.system(size: 40, weight: .semibold))
+            .foregroundStyle(live ? Look.onLive : Color.primary)
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(.variableColor.iterative, isActive: live && !still)
+            .frame(width: 112, height: 112)
+            .glassEffect(live ? .regular.tint(Look.live) : .regular, in: .circle)
+            .background { if live, !still { rings } }
+            .accessibilityHidden(true)
+    }
+
+    private var rings: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { time in
+            let beat = working ? pulse(at: time.date) : level()
+            ZStack {
+                ForEach(1..<4) { ring in
+                    Circle().fill(Look.live)
+                        .opacity(beat * (0.34 - Double(ring) * 0.09))
+                        .scaleEffect(1 + beat * Double(ring) * 0.22)
                 }
             }
-            Circle().strokeBorder(Look.ink, lineWidth: 5)
-            Circle().fill(live ? Look.live : Look.ink).padding(11)
+            .animation(.smooth(duration: 0.3), value: beat)
         }
-        .frame(width: 92, height: 92)
-        .animation(.smooth, value: live)
+    }
+
+    private func pulse(at date: Date) -> Double {
+        Int(date.timeIntervalSinceReferenceDate * 10) % 10 < 3 ? 0.8 : 0
+    }
+}
+
+/// The one main button of a setup step.
+struct MainButton: View {
+    let title: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).fontWeight(.semibold).foregroundStyle(enabled ? Look.onLive : Color.secondary).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.extraLarge)
+        .tint(Look.live)
     }
 }

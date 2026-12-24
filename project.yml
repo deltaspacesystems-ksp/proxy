@@ -65,7 +65,7 @@ targets:
       properties:
         CFBundleDisplayName: Proxy
         CFBundleDevelopmentRegion: pl
-        CFBundleShortVersionString: "0.2.0"
+        CFBundleShortVersionString: "0.3.0"
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}

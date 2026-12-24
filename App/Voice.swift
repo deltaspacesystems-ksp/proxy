@@ -47,16 +47,21 @@ final class Voice {
 
     func listen() async throws {
         guard on, listening == nil else { return }
-        guard await speechAllowed(), let recognizer else {
-            throw Failure("Włącz rozpoznawanie mowy w Ustawieniach. Polecenia możesz też wpisywać.")
-        }
-        guard recognizer.isAvailable else { throw Failure("Rozpoznawanie polskiej mowy jest teraz niedostępne. Sprawdź internet.") }
+        let recognizer = try await readyRecognizer()
         listening = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.hearOne(recognizer)
                 try? await Task.sleep(for: .milliseconds(300 + 500 * min(self?.failures ?? 0, 10)))
             }
         }
+    }
+
+    func readyRecognizer() async throws -> SFSpeechRecognizer {
+        guard await speechAllowed(), let recognizer else {
+            throw Failure("Włącz rozpoznawanie mowy w Ustawieniach. Polecenia możesz też wpisywać.")
+        }
+        guard recognizer.isAvailable else { throw Failure("Rozpoznawanie polskiej mowy jest teraz niedostępne. Sprawdź internet.") }
+        return recognizer
     }
 
     func stop() {
@@ -72,10 +77,19 @@ final class Voice {
     }
 
     func say(_ text: String) {
-        guard on else { return }
+        if on, Prefs.speaks.value { speak(text) }
+    }
+
+    func sample() {
+        speaker.stopSpeaking(at: .immediate)
+        speak("Tak będę do Ciebie mówić.")
+    }
+
+    private func speak(_ text: String) {
         discard() // otherwise Proxy would hear itself
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "pl-PL")
+        utterance.voice = AVSpeechSynthesisVoice(identifier: Prefs.voice.value) ?? AVSpeechSynthesisVoice(language: "pl-PL")
+        utterance.rate = Float(Prefs.rate.value)
         speaker.speak(utterance)
     }
 

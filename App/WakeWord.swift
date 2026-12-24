@@ -8,3 +8,8 @@ func commandAfterName(_ heard: String) -> String? {
     let command = heard[name.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
     return command.prefix(1).uppercased() + command.dropFirst()
 }
+
+/// "Stop" as a word of its own, so that "ile jest stopni" does not count.
+func meansStop(_ heard: String) -> Bool {
+    heard.range(of: #"\bstop\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+}

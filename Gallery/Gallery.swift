@@ -5,8 +5,6 @@ import SwiftUI
 struct Gallery: App {
     private let state = ProcessInfo.processInfo.environment["STATE"] ?? "off"
 
-    init() { UserDefaults.standard.set(state.hasPrefix("write"), forKey: "writing") }
-
     var body: some Scene {
         WindowGroup {
             switch state {
@@ -19,16 +17,41 @@ struct Gallery: App {
             case "heard": home(.listening(heard: "Proxy, włącz budzik na siódmą"), jobs: Self.jobs, level: 0.9)
             case "working": home(.working("Włącz budzik na siódmą"), jobs: Self.jobs)
             case "asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: true), jobs: Self.jobs, level: 0.3)
-            case "write-asking": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: false), jobs: Self.jobs)
-            case "write-working": home(.working("Włącz budzik na siódmą"), jobs: Self.jobs)
-            case "job": NavigationStack { JobView(job: Self.jobs[0]) }
+            case "asking-silent": home(.asking("Wysłać do Ani „Spóźnię się 10 minut”?", aloud: false), jobs: Self.jobs)
+            case "job": page { JobView(job: Self.jobs[0], isReady: true, act: { _ in }) }
+            case "job-text": page { JobView(job: Self.withoutPictures, isReady: true, act: { _ in }) }
+            case "history": page { HistoryView(jobs: Self.jobs, act: { _ in }) }
+            case "settings": SettingsView(checks: [], isReady: true, act: { _ in })
+            case "check": page { CheckView(checks: Self.checks, isReady: true, act: { _ in }) }
+            case "shortcut": ShortcutEditor(shortcut: Shortcut.starters[2], isNew: false, act: { _ in })
+            case "off-used": home(.off, jobs: Self.jobs)
             default: home(.off)
             }
         }
     }
 
     private func home(_ mode: Mode, jobs: [Job] = [], problem: String? = nil, level: Double = 0) -> some View {
-        HomeView(mode: mode, jobs: jobs, problem: problem, level: { level }, act: { _ in })
+        HomeView(mode: mode, jobs: jobs, shortcuts: Shortcut.starters, doing: "Ustawiam godzinę.", problem: problem,
+                 level: { level }, act: { _ in })
+    }
+
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        NavigationStack(root: content).tint(Look.accent)
+    }
+
+    private static let checks = [
+        Check(id: "Klucz API i model", state: .passed),
+        Check(id: "Ekran i dotyk telefonu", state: .failed("Brakuje obrazu dewelopera. Otwórz StikDebug i połącz się, potem wróć tutaj.")),
+        Check(id: "Mikrofon", state: .running),
+        Check(id: "Rozpoznawanie polskiej mowy", state: .waiting),
+        Check(id: "Dynamic Island", state: .waiting)
+    ]
+
+    private static var withoutPictures: Job {
+        var job = jobs[0]
+        job.dropPictures()
+        job.sources = [Source(title: "Pogoda w Warszawie", url: URL(string: "https://example.com")!)]
+        return job
     }
 
     private static let jobs: [Job] = {
@@ -43,11 +66,15 @@ struct Gallery: App {
         alarm.reply = "Budzik na 7:00 jest włączony."
         alarm.lastScreen = clock
         alarm.seconds = 32
+        alarm.cost = 0.08
+        alarm.started = .now - 7200
         var message = Job(request: "Napisz do Ani, że się spóźnię 10 minut")
         message.steps = [.init(screen: icons, action: .type("Spóźnię się 10 minut"), note: nil)]
         message.reply = "Wysłać do Ani „Spóźnię się 10 minut”?"
         message.lastScreen = screen("Ania", dark: false)
         message.seconds = 74
+        message.cost = 0.17
+        message.started = .now - 300
         return [alarm, message]
     }()
 
@@ -59,14 +86,15 @@ struct Gallery: App {
             (dark ? UIColor.black : UIColor.white).setFill()
             context.fill(CGRect(origin: .zero, size: size))
             let tile = dark ? UIColor(white: 0.2, alpha: 1) : UIColor(white: 0.9, alpha: 1)
-            tile.setFill()
             if title.isEmpty {
+                tile.setFill()
                 for row in 0..<6 { for column in 0..<4 {
                     UIBezierPath(roundedRect: CGRect(x: 54 + column * 150, y: 150 + row * 180, width: 114, height: 114), cornerRadius: 28).fill()
                 } }
             } else {
                 (title as NSString).draw(at: CGPoint(x: 44, y: 170), withAttributes: [
                     .font: UIFont.systemFont(ofSize: 64, weight: .bold), .foregroundColor: dark ? UIColor.white : UIColor.black])
+                tile.setFill() // drawing text changes the fill colour
                 for row in 0..<4 {
                     UIBezierPath(roundedRect: CGRect(x: 44, y: 310 + row * 170, width: 584, height: 140), cornerRadius: 24).fill()
                 }

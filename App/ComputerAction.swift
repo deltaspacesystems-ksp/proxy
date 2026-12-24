@@ -3,7 +3,7 @@ import Foundation
 
 /// One `computer_toolset_20260801` call translated to a touch screen.
 /// Points and rectangles are fractions of the screenshot, in 0..<1.
-enum ComputerAction: Equatable {
+enum ComputerAction: Equatable, Codable {
     case screenshot
     case zoom(CGRect)
     case tap(CGPoint, count: Int)

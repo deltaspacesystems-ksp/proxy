@@ -1,29 +1,44 @@
 import SwiftUI
 
-/// One request and everything Claude did for it. Kept in memory only: closing Proxy erases the pictures.
-struct Job: Identifiable {
-    struct Step: Identifiable {
-        let id = UUID()
+/// One request and everything Claude did for it. Pictures of the screen are never written to disk.
+struct Job: Identifiable, Codable {
+    struct Step: Identifiable, Codable {
+        var id = UUID()
         /// JPEG of the screen Claude was looking at when it chose the action.
-        let screen: Data?
+        var screen: Data?
         let action: ComputerAction
         let note: String?
+
+        private enum CodingKeys: CodingKey { case id, action, note }
     }
 
-    let id = UUID()
+    var id = UUID()
     let request: String
     var steps: [Step] = []
     var reply: String?
     var lastScreen: Data?
-    let started = Date()
+    var started = Date()
     var seconds: Int?
+    /// Estimated dollars.
+    var cost = 0.0
+    var sources: [Source] = []
+
+    private enum CodingKeys: CodingKey { case id, request, steps, reply, started, seconds, cost, sources }
+
+    init(request: String) { self.request = request }
+
+    mutating func dropPictures() {
+        lastScreen = nil
+        for index in steps.indices { steps[index].screen = nil }
+    }
 
     var summary: String {
         let count = steps.count
         let few = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
-        let moves = count == 1 ? "1 ruch" : "\(count) \(few ? "ruchy" : "ruchów")"
-        guard let seconds else { return moves }
-        return seconds < 60 ? "\(moves) · \(seconds) s" : "\(moves) · \(seconds / 60) min \(seconds % 60) s"
+        var parts = [count == 1 ? "1 ruch" : "\(count) \(few ? "ruchy" : "ruchów")"]
+        if let seconds { parts.append(seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min \(seconds % 60) s") }
+        if cost > 0 { parts.append(cost.dollars) }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -52,7 +67,7 @@ struct PhoneFrame: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: width * 0.13, style: .continuous)
         Group {
-            if let screen, let image = UIImage(data: screen) { Image(uiImage: image).resizable() } else { Look.card }
+            if let screen, let image = UIImage(data: screen) { Image(uiImage: image).resizable() } else { Color(.secondarySystemFill) }
         }
         .frame(width: width, height: width * 2.167)
         .overlay {
@@ -81,7 +96,7 @@ struct PhoneFrame: View {
             }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Look.ink.opacity(0.18), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 1) }
         .accessibilityHidden(true)
     }
 }
@@ -89,42 +104,97 @@ struct PhoneFrame: View {
 /// Every move of one request, so the user can check what really happened.
 struct JobView: View {
     let job: Job
+    let isReady: Bool
+    let act: (Command) -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(job.request).font(.headline1)
-                    if let reply = job.reply { Text(reply).font(.title3) }
-                    Text(job.summary).font(.subheadline).foregroundStyle(Look.quiet)
+                    Text(job.request).font(.title.bold())
+                    if let reply = job.reply { Text(reply).font(.title3).textSelection(.enabled) }
+                    Text(job.summary).font(.subheadline).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 24)
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 20) {
-                        ForEach(Array(job.steps.enumerated()), id: \.element.id) { index, step in
-                            picture(step.screen, step.action, title: "\(index + 1). \(step.action.caption)", note: step.note)
-                        }
-                        if job.lastScreen != nil { picture(job.lastScreen, nil, title: "Na końcu", note: nil) }
-                    }
-                    .scrollTargetLayout()
-                }
-                .contentMargins(.horizontal, 24)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, 20)
+                if !job.sources.isEmpty { sources }
+                if job.steps.contains(where: { $0.screen != nil }) { pictures } else if !job.steps.isEmpty { list }
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Look.paper)
-        .foregroundStyle(Look.ink)
+        .background { Backdrop(live: false) }
+        .navigationTitle("Zadanie")
         .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .bottomBar) {
+                Button("Powtórz", systemImage: "arrow.clockwise") { act(.send(job.request)); dismiss() }.disabled(!isReady)
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button("Dodaj do skrótów", systemImage: "plus.square.on.square") {
+                    act(.keep(Shortcut(title: job.request, command: job.request, symbol: "bolt")))
+                    dismiss()
+                }
+                if let reply = job.reply {
+                    Button("Kopiuj odpowiedź", systemImage: "doc.on.doc") { UIPasteboard.general.string = reply }
+                }
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Button("Usuń", systemImage: "trash", role: .destructive) { act(.delete(job.id)); dismiss() }.disabled(!isReady)
+            }
+        }
+    }
+
+    private var sources: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Źródła").font(.headline)
+            ForEach(job.sources, id: \.self) { source in
+                Link(destination: source.url) { Label(source.title, systemImage: "link").lineLimit(2).multilineTextAlignment(.leading) }
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var pictures: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 20) {
+                ForEach(Array(job.steps.enumerated()), id: \.element.id) { index, step in
+                    picture(step.screen, step.action, title: "\(index + 1). \(step.action.caption)", note: step.note)
+                }
+                if job.lastScreen != nil { picture(job.lastScreen, nil, title: "Na końcu", note: nil) }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, 20)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+    }
+
+    /// Pictures are gone after a restart, the words stay.
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Ruchy").font(.headline)
+            ForEach(Array(job.steps.enumerated()), id: \.element.id) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("\(index + 1)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 22, alignment: .trailing)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.action.caption)
+                        if let note = step.note { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 20)
     }
 
     private func picture(_ screen: Data?, _ action: ComputerAction?, title: String, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             PhoneFrame(screen: screen, action: action, width: 216).padding(.bottom, 8)
-            Text(title).font(.request)
-            if let note { Text(note).font(.subheadline).foregroundStyle(Look.quiet) }
+            Text(title).font(.headline)
+            if let note { Text(note).font(.subheadline).foregroundStyle(.secondary) }
         }
         .frame(width: 216, alignment: .leading)
         .accessibilityElement(children: .combine)

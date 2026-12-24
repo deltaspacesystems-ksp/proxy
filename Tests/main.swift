@@ -53,4 +53,16 @@ check(commandAfterName("no i wtedy proksi otwórz mapy.") == "Otwórz mapy", "na
 check(commandAfterName("Proxy") == "", "only the name")
 check(commandAfterName("włącz budzik") == nil, "no name")
 check(commandAfterName("aproksymacja funkcji") == nil, "name inside another word")
+check(meansStop("dobra, stop!"), "stop")
+check(!meansStop("ile jest stopni"), "stop inside another word")
+
+func reply(_ json: String) -> Reply {
+    Reply(try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any], model: "claude-opus-5-6")
+}
+let working = reply(#"{"stop_reason":"tool_use","content":[{"type":"thinking","thinking":""},{"type":"thinking","thinking":"Otwieram Zegar."},{"type":"tool_use","id":"1","name":"left_click","input":{}}]}"#)
+check(working.note == "Otwieram Zegar." && working.calls.count == 1 && working.text.isEmpty, "progress note")
+let searched = reply(#"{"stop_reason":"end_turn","content":[{"type":"text","text":"Szukam."},{"type":"web_search_tool_result","content":[]},{"type":"text","text":"Jest "},{"type":"text","text":"5 stopni.","citations":[{"url":"https://example.com/a","title":"Pogoda"},{"url":"javascript:alert(1)","title":"x"}]}],"usage":{"input_tokens":1000,"cache_creation_input_tokens":2000,"cache_read_input_tokens":100000,"output_tokens":500,"server_tool_use":{"web_search_requests":1}}}"#)
+check(searched.text == "Jest 5 stopni.", "answer without the words before the search")
+check(searched.sources == [Source(title: "Pogoda", url: URL(string: "https://example.com/a")!)], "only web links are sources")
+check(abs(searched.cost - 0.054) < 0.000001, "cost \(searched.cost)")
 print("Self-check OK")

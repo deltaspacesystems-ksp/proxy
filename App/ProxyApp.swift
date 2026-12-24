@@ -10,7 +10,8 @@ struct ProxyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, problem: proxy.problem ?? proxy.voice.problem,
+            HomeView(mode: proxy.mode, jobs: proxy.assistant.jobs, shortcuts: proxy.shortcuts, checks: proxy.checks,
+                     doing: proxy.assistant.doing, problem: proxy.problem ?? proxy.voice.problem,
                      level: { proxy.voice.level }, act: proxy.act)
         }
             // Coming back to Proxy is the emergency brake that works without the voice.
@@ -24,6 +25,8 @@ final class ProxyModel {
     let voice = Voice()
     let assistant: Assistant
     private let island = Island()
+    private(set) var shortcuts: [Shortcut] = Store.load("shortcuts") ?? Shortcut.starters
+    private(set) var checks: [Check] = []
     private(set) var hasKey = APIKey.load() != nil
     private(set) var busy = false
     private(set) var problem: String?
@@ -37,7 +40,12 @@ final class ProxyModel {
         voice.onHeard = { [weak self] text, finished in
             guard let self else { return }
             if assistant.running {
-                if text.lowercased().contains("stop") { assistant.stop() }
+                if meansStop(text) {
+                    assistant.stop()
+                } else if finished, let more = commandAfterName(text), !more.isEmpty {
+                    voice.say("Dobrze.")
+                    assistant.add(more)
+                }
             } else if finished, let command = commandAfterName(text) ?? (called || assistant.awaitsAnswer ? text : nil) {
                 called = command.isEmpty
                 // In another app the voice is the only sign that Proxy heard anything.
@@ -71,11 +79,21 @@ final class ProxyModel {
         case .stop: stop()
         case .send(let text): send(text)
         case .startOver: assistant.startOver()
+        case .delete(let job): assistant.delete(job)
+        case .keep(let shortcut):
+            if let index = shortcuts.firstIndex(where: { $0.id == shortcut.id }) { shortcuts[index] = shortcut } else { shortcuts.append(shortcut) }
+            Store.save(shortcuts, as: "shortcuts")
+        case .drop(let shortcut):
+            shortcuts.removeAll { $0.id == shortcut }
+            Store.save(shortcuts, as: "shortcuts")
+        case .check: check()
+        case .sample: voice.sample()
         }
     }
 
     private func start() {
         attempt {
+            if !Prefs.speaks.value { await self.allowNotifications() }
             try await self.voice.start()
             do { try await self.phone.connect() } catch {
                 self.voice.stop()
@@ -106,11 +124,8 @@ final class ProxyModel {
         guard let key = APIKey.load() else { hasKey = false; return }
         guard !assistant.running else { return }
         attempt {
-            if !self.voice.listens {
-                // Nothing is read aloud after a typed request, so the answer comes as a notification.
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-            }
-            let shown = await self.island.show(command) { self.assistant.jobs.last?.steps.last?.action.caption ?? "Patrzy na ekran" }
+            if !self.voice.listens { await self.allowNotifications() }
+            let shown = await self.island.show(command) { self.assistant.running ? self.assistant.doing : "Zaczynam" }
             if !shown, !self.voice.on {
                 try await self.voice.start() // an open microphone keeps Proxy awake too
                 self.problem = "Dynamic Island nie działa, więc Proxy włącza na czas pracy mikrofon, ale nie słucha. W LiveContainer nightly włącz „Fix Background Processing Tasks” w ustawieniach Proxy."
@@ -121,18 +136,59 @@ final class ProxyModel {
 
     /// No reply means that the words were not meant for Proxy.
     private func finish(_ reply: String?) {
+        // What nobody reads aloud comes as a notification.
+        if let reply, !(voice.listens && Prefs.speaks.value), UIApplication.shared.applicationState == .background { notify(reply) }
         if voice.listens {
             if let reply { voice.say(reply) }
             island.end(reply)
             return
         }
-        if let reply, UIApplication.shared.applicationState == .background { notify(reply) }
         Task {
             await phone.disconnect()
             // From here on iOS may suspend Proxy.
             island.end(reply)
             if voice.on, !voice.listens { voice.stop() }
         }
+    }
+
+    /// Everything Proxy needs, one by one, so the user sees which part is missing.
+    private func check() {
+        guard !assistant.running else { return }
+        attempt {
+            let steps: [(name: String, test: @MainActor () async throws -> Void)] = [
+                ("Klucz API i model", { try await Assistant.test(key: APIKey.load() ?? "") }),
+                ("Ekran i dotyk telefonu", {
+                    try await self.phone.connect()
+                    _ = try await self.phone.screenshot()
+                }),
+                ("Mikrofon", {
+                    guard !self.voice.on else { return }
+                    try await self.voice.start()
+                    self.voice.stop()
+                }),
+                ("Rozpoznawanie polskiej mowy", { _ = try await self.voice.readyRecognizer() }),
+                ("Dynamic Island", {
+                    guard await self.island.show("Test Proxy", status: { "Dynamic Island działa" }) else {
+                        throw Failure("Nie działa. W LiveContainer nightly włącz „Fix Background Processing Tasks” w ustawieniach Proxy. Bez tego tryb pisania włącza na czas pracy mikrofon.")
+                    }
+                    try await Task.sleep(for: .seconds(2))
+                    self.island.end("Dynamic Island działa")
+                })
+            ]
+            self.checks = steps.map { Check(id: $0.name, state: .waiting) }
+            for (index, step) in steps.enumerated() {
+                self.checks[index].state = .running
+                do {
+                    try await step.test()
+                    self.checks[index].state = .passed
+                } catch { self.checks[index].state = .failed(error.localizedDescription) }
+            }
+            if !self.voice.listens { await self.phone.disconnect() }
+        }
+    }
+
+    private func allowNotifications() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
     private func notify(_ reply: String) {
