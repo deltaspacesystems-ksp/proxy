@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 
 const base = "http://127.0.0.1:48787", token = "t".repeat(64);
-const mcp = (method, params, { bearer = token, id = 1, session } = {}) => fetch(`${base}/mcp`, {
+const mcp = (method, params, { bearer = token, id = 1, session, silent } = {}) => fetch(`${base}/mcp`, {
   method: "POST",
   headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream", ...(session && { "mcp-session-id": session }) },
-  body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  body: JSON.stringify({ jsonrpc: "2.0", ...(!silent && { id }), method, params }),
 });
 const event = async (response) => JSON.parse((await response.text()).match(/^data: (.*)$/m)[1]);
 const call = async (name, input, session) => (await event(await mcp("tools/call", { name, arguments: input }, { session }))).result;
@@ -26,7 +26,7 @@ assert.equal(greeting.id, "first");
 assert.equal(greeting.result.protocolVersion, "2025-06-18");
 assert(greeting.result.instructions.length < 4096, "Claude Code cuts instructions at 4096 characters");
 assert(session, "every conversation has a name");
-assert.equal((await mcp("notifications/initialized", {}, { id: undefined })).status, 202);
+assert.equal((await mcp("notifications/initialized", {}, { silent: true })).status, 202, "a notification gets no answer");
 const { result } = await (await mcp("tools/list")).json();
 assert.deepEqual(result.tools.map((tool) => tool.name), ["look", "act", "ask_user", "remember", "finish"]);
 assert(result.tools.every((tool) => tool._meta["anthropic/alwaysLoad"] && tool.inputSchema.type === "object"));
