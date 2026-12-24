@@ -5,13 +5,15 @@ permissions:
 jobs:
   gallery:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: bash Gallery/gallery.sh
-      - run: |
-          (cd build/gallery && zip -q ../gallery.zip *.png)
+        timeout-minutes: 25
+      - if: always()
+        run: |
+          (cd build/gallery && zip -q ../gallery.zip log.txt $(ls *.png 2>/dev/null))
           gh release view gallery > /dev/null 2>&1 || gh release create gallery --prerelease --title "Screenshots" --notes "Made by Gallery/gallery.sh"
           gh release upload gallery build/gallery.zip --clobber
         env:
