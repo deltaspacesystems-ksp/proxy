@@ -1,0 +1,17 @@
+name: Proxy IPA
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen ripgrep
+      - run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Proxy
+          path: build/Proxy.ipa
+          if-no-files-found: error

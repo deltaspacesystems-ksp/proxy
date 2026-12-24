@@ -1,0 +1,88 @@
+name: Proxy
+options:
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+packages:
+  CellUse:
+    path: vendor/skydive
+  CellUseNative:
+    path: vendor/skydive/Runtime
+  DeviceHubKit:
+    path: vendor/skydive/.build/devicehub/Packages/DeviceHubKit
+targets:
+  # Same definition as in skydive-ios/project.yml.
+  DeviceHubLive:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: vendor/skydive/.build/devicehub/Sources/DeviceHubLive
+    dependencies:
+      - framework: vendor/skydive/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
+        embed: false
+        link: false
+      - { package: DeviceHubKit, product: DeviceHubCore, link: false }
+      - { package: DeviceHubKit, product: DeviceHubClient, link: false }
+      - { package: DeviceHubKit, product: DeviceHubDiagnostics, link: false }
+      - { package: DeviceHubKit, product: DeviceHubPersistence, link: false }
+      - { package: DeviceHubKit, product: DeviceHubTransport, link: false }
+    settings:
+      base:
+        DEFINES_MODULE: YES
+        PRODUCT_MODULE_NAME: DeviceHubLive
+        SKIP_INSTALL: YES
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  Proxy:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: vendor/skydive/Runtime/Sources/PhoneProbeRouting
+      - { path: NOTICE, buildPhase: resources }
+      - { path: vendor/skydive/LICENSE, buildPhase: resources }
+      - { path: vendor/skydive/THIRD_PARTY_NOTICES.md, buildPhase: resources }
+      - { path: vendor/skydive/Licenses/DeviceHub-MIT.txt, buildPhase: resources }
+      - { path: vendor/skydive/.build/devicehub/Licenses, buildPhase: resources, type: folder }
+    dependencies:
+      - { target: DeviceHubLive, embed: false }
+      - framework: vendor/skydive/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
+        embed: false
+      - { package: CellUse, product: CellUse }
+      - { package: CellUseNative, product: PhoneProbeCore }
+      - { package: CellUseNative, product: CellUseRuntime }
+      - { package: DeviceHubKit, product: DeviceHubMedia }
+      - { package: DeviceHubKit, product: DeviceHubCore }
+      - { package: DeviceHubKit, product: DeviceHubClient }
+      - { package: DeviceHubKit, product: DeviceHubDiagnostics }
+      - { package: DeviceHubKit, product: DeviceHubPersistence }
+      - { package: DeviceHubKit, product: DeviceHubTransport }
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Proxy
+        CFBundleDevelopmentRegion: pl
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Proxy słucha Twoich poleceń, także gdy używasz innych aplikacji.
+        NSSpeechRecognitionUsageDescription: Proxy zamienia Twoje polecenia głosowe na tekst.
+        NSLocalNetworkUsageDescription: Proxy łączy się z tym iPhone’em, żeby widzieć ekran i stukać za Ciebie.
+        NSBonjourServices:
+          - _remotepairing-pairable-host._tcp
+          - _remotepairing._tcp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.proxy.phone
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  Proxy:
+    build:
+      targets:
+        Proxy: all
