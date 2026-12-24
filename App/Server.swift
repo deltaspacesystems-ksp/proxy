@@ -22,7 +22,7 @@ final class Server {
     }
 
     static let port: UInt16 = 48787
-    var onCall: (Call) async -> Answer = { _ in .failure("Proxy is not ready.") }
+    var onCall: @MainActor (Call) async -> Answer = { _ in .failure("Proxy is not ready.") }
     private var listener: NWListener?
     private var current: Task<Void, Never>?
     private var clients = 0
